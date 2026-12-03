@@ -139,7 +139,13 @@ final class YubaiUITests: XCTestCase {
         measure(metrics: [XCTOSSignpostMetric.scrollDecelerationMetric, XCTMemoryMetric(application: app)], options: options) {
             list.swipeUp(velocity: .fast); list.swipeUp(velocity: .fast); list.swipeDown(velocity: .fast)
         }
-        let visible = list.cells.allElementsBoundByIndex.first { $0.isHittable }
+        // UIKit can report partially clipped prefetch cells as hittable; tap an actual
+        // entry button entirely between the navigation bar and tab bar.
+        let lowerEdge = app.frame.maxY - 120
+        let visible = list.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "entryRow-")).allElementsBoundByIndex.first {
+            let frame = $0.frame
+            return frame.minY >= 180 && frame.maxY <= lowerEdge && $0.isHittable
+        }
         XCTAssertNotNil(visible); visible?.tap()
         XCTAssertTrue(app.textFields["amountInput"].waitForExistence(timeout: 5))
     }
