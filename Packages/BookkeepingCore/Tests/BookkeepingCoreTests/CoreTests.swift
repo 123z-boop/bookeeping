@@ -3,6 +3,65 @@ import CSQLite
 @testable import BookkeepingCore
 
 final class CoreTests: XCTestCase {
+    func testPresentationKeepsBudgetsAndChartsConsistentAcrossSelections() async throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let repository = try BookkeepingRepository(url: directory.appendingPathComponent("test.sqlite"))
+        let ledger = try await repository.defaultLedgerID(), other = Ledger(name: "Travel", monthlyBudget: 20000)
+        let now = BookCalendar.date("2026-12-03 12:00:00")!
+        try await repository.saveLedger(other)
+        try await repository.saveBudget(ledgerID: ledger, month: "2026-12", amount: 10000, recurring: true)
+        let items = [Entry(ledgerID: ledger, amount: 2000, paidAt: now, categoryID: "daily"), Entry(ledgerID: ledger, kind: .refund, amount: 500, paidAt: now), Entry(ledgerID: ledger, kind: .income, amount: 3000, paidAt: now), Entry(ledgerID: ledger, amount: 900, paidAt: BookCalendar.date("2026-10-26 12:00:00")!, categoryID: "lunch"), Entry(ledgerID: other.id, amount: 600, paidAt: now, categoryID: "transport")]
+        for item in items { try await repository.saveEntry(item) }
+        let snapshot = try await repository.snapshot()
+        let current = LedgerPresentation(snapshot: snapshot, ledgerID: ledger, month: now, now: now)
+        XCTAssertEqual(current.recentEntries.count, 4); XCTAssertEqual(current.monthEntries.count, 3)
+        XCTAssertEqual(current.summary.spent, 1500); XCTAssertEqual(current.summary.remaining, 8500)
+        XCTAssertEqual(current.expenseTotal, 2000); XCTAssertEqual(current.categoryTotals.first?.category.id, "daily")
+        XCTAssertEqual(current.dailyExpenses.first { $0.day == 3 }?.amount, 20)
+        XCTAssertEqual(current.currentSummaries[other.id]?.remaining, 19400)
+        let historical = LedgerPresentation(snapshot: snapshot, ledgerID: ledger, month: items[3].paidAt, now: now)
+        XCTAssertEqual(historical.summary.spent, 900); XCTAssertEqual(historical.categoryTotals.first?.category.id, "lunch")
+        let travel = LedgerPresentation(snapshot: snapshot, ledgerID: other.id, month: now, now: now)
+        XCTAssertEqual(travel.recentEntries.count, 1); XCTAssertEqual(travel.summary.spent, 600)
+    }
+    func testSnapshotCacheSeesLocalAndExternalWrites() async throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let url = directory.appendingPathComponent("test.sqlite"), repository = try BookkeepingRepository(url: url)
+        let initial = try await repository.snapshot(), id = initial.defaultLedgerID
+        let repeated = try await repository.snapshot(); XCTAssertEqual(initial, repeated)
+        let draft = Draft(entry: Entry(ledgerID: id, amount: 1200))
+        try await repository.saveDraft(draft)
+        let withDraft = try await repository.snapshot(); XCTAssertEqual(withDraft.drafts.count, 1)
+        let external = try BookkeepingRepository(url: url)
+        try await external.saveEntry(draft.entry, draftID: draft.id)
+        let after = try await repository.snapshot(); XCTAssertEqual(after.entries.count, 1); XCTAssertTrue(after.drafts.isEmpty)
+        let other = Ledger(name: "Another ledger"); try await external.saveLedger(other); try await external.setDefaultLedger(other.id)
+        let newDefault = try await repository.snapshot(); XCTAssertEqual(newDefault.defaultLedgerID, other.id)
+        try await repository.deleteEntry(id: draft.entry.id)
+        let deleted = try await repository.snapshot(); XCTAssertTrue(deleted.entries.isEmpty)
+        let backup = try await external.exportBackup(); try await repository.restoreBackup(backup)
+        let restored = try await repository.snapshot(); XCTAssertEqual(restored.defaultLedgerID, other.id)
+    }
+    func testLargeLedgerProjectionAndCachedReads() async throws {
+        let now = BookCalendar.date("2026-12-03 12:00:00")!
+        let entries = (0..<10000).map { Entry(ledgerID: "a", amount: 100, paidAt: now, categoryID: "daily") }
+        let snapshot = BookkeepingSnapshot(ledgers: [Ledger(id: "a", name: "Test", monthlyBudget: 2_000_000)], entries: entries, categories: LedgerCategory.defaults, drafts: [], budgets: [], defaultLedgerID: "a")
+        let start = Date(), result = LedgerPresentation(snapshot: snapshot, ledgerID: "a", month: now, now: now)
+        XCTAssertEqual(result.summary.spent, 1_000_000); XCTAssertEqual(result.categoryTotals.first?.amount, 1_000_000)
+        XCTAssertLessThan(Date().timeIntervalSince(start), 2)
+        print("PERF projection_10000_seconds=\(Date().timeIntervalSince(start))")
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let repository = try BookkeepingRepository(url: directory.appendingPathComponent("test.sqlite"))
+        let data = try JSONEncoder().encode(BackupFile(version: 1, exportedAt: now, ledgers: snapshot.ledgers, categories: snapshot.categories, entries: entries, budgets: [], defaultLedgerID: "a"))
+        try await repository.restoreBackup(data); _ = try await repository.snapshot()
+        let readStart = Date()
+        for _ in 0..<20 { let cached = try await repository.snapshot(); XCTAssertEqual(cached.entries.count, 10000) }
+        let duration = Date().timeIntervalSince(readStart)
+        XCTAssertLessThan(duration, 1); print("PERF cached_snapshot_20_reads_seconds=\(duration)")
+    }
     func testHistoricalEntriesAreRecentWithoutChangingMonthlyBudget() {
         let now = BookCalendar.date("2026-12-03 13:00:00")!
         let old = Entry(ledgerID: "a", amount: 2000, paidAt: BookCalendar.date("2026-10-26 17:13:05")!, createdAt: now)

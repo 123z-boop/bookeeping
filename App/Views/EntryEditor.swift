@@ -4,7 +4,6 @@ import BookkeepingCore
 
 struct EntryEditor: View {
     @EnvironmentObject private var model: AppModel
-    @Environment(\.dismiss) private var dismiss
     let session: EditorSession
     @State private var entry: Entry
     @State private var amount: String
@@ -21,8 +20,8 @@ struct EntryEditor: View {
     @State private var notice: Notice?
     enum Field: String, Hashable { case amount, title, merchant, date, category, note, kind, ledger }
     enum Notice: Identifiable {
-        case error(String), duplicate, delete, discard
-        var id: String { switch self { case .error: return "error"; case .duplicate: return "duplicate"; case .delete: return "delete"; case .discard: return "discard" } }
+        case error(String), duplicate, discard
+        var id: String { switch self { case .error: return "error"; case .duplicate: return "duplicate"; case .discard: return "discard" } }
     }
     init(session: EditorSession) {
         self.session = session
@@ -37,7 +36,7 @@ struct EntryEditor: View {
         Binding(get: { entry[keyPath: key] }, set: { entry[keyPath: key] = $0; touched.insert(field) })
     }
     private var draft: Draft {
-        Draft(id: session.id, entry: entry, imageFilename: imageFilename, needsRecognition: needsRecognition, warnings: warnings, createdAt: session.draft.createdAt, editedFields: touched.map(\.rawValue))
+        Draft(id: session.draftID, entry: entry, imageFilename: imageFilename, needsRecognition: needsRecognition, warnings: warnings, createdAt: session.draft.createdAt, editedFields: touched.map(\.rawValue))
     }
     var body: some View {
         NavigationStack {
@@ -54,8 +53,7 @@ struct EntryEditor: View {
                 .toolbar {
                     ToolbarItem(placement: .cancellationAction) { Button("关闭") { Task { await close() } }.disabled(saving).accessibilityIdentifier("closeEditor") }
                     ToolbarItem(placement: .topBarTrailing) {
-                        if session.isExisting { Button(role: .destructive) { notice = .delete } label: { Label("删除", systemImage: "trash") }.tint(.red).accessibilityIdentifier("deleteEntry") }
-                        else { Menu { Button("丢弃草稿", role: .destructive) { notice = .discard } } label: { Image(systemName: "ellipsis.circle") }.accessibilityLabel("草稿操作") }
+                        if !session.isExisting { Menu { Button("丢弃草稿", role: .destructive) { notice = .discard } } label: { Image(systemName: "ellipsis.circle") }.accessibilityLabel("草稿操作") }
                     }
                     ToolbarItemGroup(placement: .keyboard) { Spacer(); Button("收起键盘") { UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil) } }
                 }
@@ -70,7 +68,6 @@ struct EntryEditor: View {
                     switch value {
                     case .error(let text): return Alert(title: Text("请留意"), message: Text(text), dismissButton: .default(Text("知道了")))
                     case .duplicate: return Alert(title: Text("可能是重复账目"), message: Text("发现交易单号相同，或时间、商户、金额相近的记录。如果确实是另一笔消费，可以继续新增。"), primaryButton: .default(Text("仍然新增")) { Task { await save(allowDuplicate: true) } }, secondaryButton: .cancel(Text("返回核对")))
-                    case .delete: return Alert(title: Text("删除这笔账？"), message: Text("删除后将同步更新支出和剩余预算。"), primaryButton: .destructive(Text("删除账目")) { Task { await deleteEntry() } }, secondaryButton: .cancel())
                     case .discard: return Alert(title: Text("丢弃这张草稿？"), message: Text("草稿和未保存的内容将被删除。点关闭可以保留它。"), primaryButton: .destructive(Text("丢弃草稿")) { Task { await discard() } }, secondaryButton: .cancel())
                     }
                 }
@@ -107,12 +104,14 @@ struct EntryEditor: View {
     private var sourceCard: some View {
         PaperCard(inset: 16) {
             DisclosureGroup("商户及原始信息", isExpanded: $originalExpanded) {
+                if originalExpanded {
                 VStack(alignment: .leading, spacing: 14) {
                     TextField("商户名称", text: binding(\.merchant, .merchant)).textFieldStyle(.roundedBorder).accessibilityIdentifier("merchantInput")
                     PhotosPicker(selection: $selectedPhoto, matching: .images) { Label(imageFilename == nil ? "选择付款截图" : "更换付款截图", systemImage: "photo") }.disabled(recognizing || saving)
-                    if let filename = imageFilename, let url = AppStoragePaths.imageURL(filename), let image = UIImage(contentsOfFile: url.path) { Image(uiImage: image).resizable().scaledToFit().clipShape(RoundedRectangle(cornerRadius: 12)) }
+                    if let filename = imageFilename { ReceiptImageView(filename: filename) }
                     if !entry.originalText.isEmpty { Text(entry.originalText).font(.caption2).foregroundStyle(.secondary).textSelection(.enabled) }
                 }.padding(.top, 12)
+                }
             }.font(.subheadline)
         }
     }
@@ -134,7 +133,8 @@ struct EntryEditor: View {
             guard let data = try await item?.loadTransferable(type: Data.self) else { return }
             guard data.count <= 20 * 1024 * 1024 else { throw PaymentOCR.RecognitionError.tooLarge }
             let previous = imageFilename
-            let filename = try AppStoragePaths.writeImage(data, id: UUID().uuidString)
+            let imageID = UUID().uuidString
+            let filename = try await Task.detached { try AppStoragePaths.writeImage(data, id: imageID) }.value
             entry.transactionID = ""; entry.originalText = ""; entry.channel = "其他"; entry.paymentMethod = ""
             if !touched.contains(.amount) { amount = ""; entry.amount = 0 }
             persistTask?.cancel(); imageFilename = filename; needsRecognition = true; warnings = []
@@ -169,16 +169,12 @@ struct EntryEditor: View {
             do { try await Persistence.repository().saveDraft(draft) }
             catch { finished = false; notice = .error(error.localizedDescription); return }
         }
-        await model.refresh(); if !session.isExisting { model.showToast("草稿已保留，可继续编辑") }; dismiss()
+        await model.refresh(); if !session.isExisting { model.showToast("草稿已保留，可继续编辑") }; model.closeEditor()
     }
     private func discard() async {
         finished = true; persistTask?.cancel()
-        do { try await Persistence.repository().deleteDraft(id: session.id); AppStoragePaths.removeImage(imageFilename); await model.refresh(); dismiss() }
+        do { try await Persistence.repository().deleteDraft(id: session.draftID); AppStoragePaths.removeImage(imageFilename); await model.refresh(); model.closeEditor() }
         catch { finished = false; notice = .error(error.localizedDescription) }
-    }
-    private func deleteEntry() async {
-        do { try await Persistence.repository().deleteEntry(id: entry.id); finished = true; await model.refresh(); model.showToast("账目已删除，预算已更新"); dismiss() }
-        catch { notice = .error(error.localizedDescription) }
     }
     private func save(allowDuplicate: Bool = false) async {
         guard !saving && !finished else { return }
@@ -186,13 +182,14 @@ struct EntryEditor: View {
         entry.amount = value; saving = true; persistTask?.cancel()
         do {
             let repository = try Persistence.repository()
+            if !session.isExisting { try await repository.saveDraft(draft) }
             let exact = try await repository.duplicateEntryID(for: entry)
             let similar = !session.isExisting && !entry.merchant.isEmpty && model.entries.contains { $0.id != entry.id && $0.kind == entry.kind && $0.amount == value && $0.merchant == entry.merchant && abs($0.paidAt.timeIntervalSince(entry.paidAt)) < 120 }
             if !allowDuplicate && (exact != nil || similar) { saving = false; notice = .duplicate; return }
-            try await repository.saveEntry(entry, draftID: session.isExisting ? nil : session.id, allowDuplicate: allowDuplicate)
+            try await repository.saveEntry(entry, draftID: session.isExisting ? nil : session.draftID, allowDuplicate: allowDuplicate)
             finished = true; AppStoragePaths.removeImage(imageFilename); await model.refresh()
-            if !session.isExisting { model.selectedLedgerID = entry.ledgerID; model.tab = 0; model.savedEntryID = entry.id; model.overviewRootID = UUID() }
-            model.showToast(session.isExisting ? "修改已保存" : "已保存，已加入最近记录"); dismiss()
+            model.showToast(session.isExisting ? "修改已保存" : "已保存，已加入最近记录")
+            model.closeEditor(saved: session.isExisting ? nil : entry)
         } catch BookkeepingError.duplicate { notice = .duplicate }
         catch { notice = .error(error.localizedDescription) }
         saving = false

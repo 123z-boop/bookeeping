@@ -9,28 +9,48 @@ struct OverviewView: View {
     @State private var photo: PhotosPickerItem?
     var body: some View {
         VStack(spacing: 0) {
-            heading.padding(.horizontal, 22).padding(.top, 8).padding(.bottom, 12)
-            ScrollViewReader { proxy in ScrollView {
-            VStack(alignment: .leading, spacing: 20) {
-                monthPicker
-                spendingCard
-                dailyCard
-                quickActions
-                if !model.drafts.isEmpty {
-                    NavigationLink { DraftsView() } label: {
-                        HStack(spacing: 12) { Image(systemName: "tray").foregroundStyle(Palette.sage); VStack(alignment: .leading, spacing: 4) { Text("还有 \(model.drafts.count) 笔草稿").font(.subheadline.weight(.medium)); Text("补充细节，再放心保存").font(.caption).foregroundStyle(.secondary) }; Spacer(); Image(systemName: "chevron.right").font(.caption).foregroundStyle(.secondary) }.padding(18).background(Palette.card, in: RoundedRectangle(cornerRadius: 20))
-                    }.buttonStyle(.plain)
-                }
-                HStack { SectionLabel(title: "最近的日常", caption: "\(model.recentEntries.count) 笔记录"); Spacer(); NavigationLink { EntriesListView() } label: { Text("全部").font(.caption).foregroundStyle(Palette.sage) } }.id("recentEntries")
-                Text("全部月份 · 按记账时间").font(.caption2).foregroundStyle(.secondary).padding(.top, -12)
-                PaperCard {
-                    if model.recentEntries.isEmpty { EmptyNote(symbol: "leaf", title: "给生活留一点余白", message: "从第一笔开始，慢慢看清钱去了哪里。") }
-                    else { VStack(spacing: 0) { ForEach(Array(model.recentEntries.prefix(6).enumerated()), id: \.element.id) { index, entry in Button { model.edit(entry) } label: { EntryRow(entry: entry, category: model.category(entry.categoryID), showDate: true) }.buttonStyle(.plain); if index < min(5, model.recentEntries.count - 1) { Divider().opacity(0.4).padding(.leading, 57) } } } }
-                }
-                Text("每一笔，都为更从容的生活。\n所有账目与识别均在本机处理。")
-                    .font(.system(size: 11)).foregroundStyle(.secondary).lineSpacing(5).frame(maxWidth: .infinity).padding(.vertical, 12)
-            }.padding(.horizontal, 22).padding(.top, 14).padding(.bottom, 22)
-            }.clipped().onChange(of: model.savedEntryID) { _, _ in proxy.scrollTo("recentEntries", anchor: .top) }.task { if model.savedEntryID != nil { proxy.scrollTo("recentEntries", anchor: .top) } } }
+            heading.padding(.horizontal, 22).padding(.top, 8).padding(.bottom, 10)
+            ScrollViewReader { proxy in
+                List {
+                    Section {
+                        VStack(spacing: 18) {
+                            monthPicker
+                            spendingCard
+                            dailyCard
+                            quickActions
+                            if !model.drafts.isEmpty {
+                                NavigationLink(value: OverviewRoute.drafts) {
+                                    HStack(spacing: 12) {
+                                        Image(systemName: "tray").foregroundStyle(Palette.sage)
+                                        VStack(alignment: .leading, spacing: 4) {
+                                            Text("还有 \(model.drafts.count) 笔草稿").font(.subheadline.weight(.medium))
+                                            Text("继续补充，确认后保存").font(.caption).foregroundStyle(.secondary)
+                                        }
+                                        Spacer()
+                                        Image(systemName: "chevron.right").font(.caption).foregroundStyle(.secondary)
+                                    }.padding(16).background(Palette.card, in: RoundedRectangle(cornerRadius: 18))
+                                }.buttonStyle(.plain).accessibilityIdentifier("openDrafts")
+                            }
+                        }
+                    }.listRowInsets(EdgeInsets(top: 4, leading: 0, bottom: 0, trailing: 0)).listRowBackground(Color.clear).listRowSeparator(.hidden)
+                    Section {
+                        if model.recentEntries.isEmpty { EmptyNote(symbol: "leaf", title: "给生活留一点余白", message: "从第一笔开始，慢慢看清钱去了哪里。").listRowBackground(Palette.card) }
+                        else { ForEach(Array(model.recentEntries.prefix(6))) { entry in EntryListRow(entry: entry) } }
+                    } header: {
+                        VStack(alignment: .leading, spacing: 7) {
+                            HStack {
+                                SectionLabel(title: "最近的日常", caption: "\(model.recentEntries.count) 笔记录")
+                                NavigationLink("全部", value: OverviewRoute.entries).font(.caption).accessibilityIdentifier("allEntries")
+                            }
+                            Text("全部月份 · 左滑删除").font(.caption2).foregroundStyle(.secondary)
+                        }.textCase(nil).padding(.bottom, 4)
+                    }.id("recentEntries")
+                    Text("每一笔，都为更从容的生活。\n所有账目与识别均在本机处理。")
+                        .font(.system(size: 11)).foregroundStyle(.secondary).lineSpacing(5).frame(maxWidth: .infinity).padding(.vertical, 12).listRowBackground(Color.clear).listRowSeparator(.hidden)
+                }.listStyle(.insetGrouped).listSectionSpacing(16).contentMargins(.top, 0, for: .scrollContent).scrollContentBackground(.hidden).accessibilityIdentifier("overviewList")
+                    .onChange(of: model.savedEntryID) { _, _ in proxy.scrollTo("recentEntries", anchor: .top) }
+                    .onAppear { if model.savedEntryID != nil { proxy.scrollTo("recentEntries", anchor: .top) } }
+            }
         }.background(Palette.paper.ignoresSafeArea()).navigationBarHidden(true)
             .sheet(isPresented: $budgetSheet) { BudgetEditor().environmentObject(model) }
             .sheet(isPresented: $settingsSheet) { NavigationStack { SettingsView() }.environmentObject(model) }
@@ -96,9 +116,9 @@ struct OverviewView: View {
 struct EntriesListView: View {
     @EnvironmentObject private var model: AppModel
     var body: some View {
-        List {
-            ForEach(model.recentEntries) { entry in Button { model.edit(entry) } label: { EntryRow(entry: entry, category: model.category(entry.categoryID), showDate: true) }.buttonStyle(.plain).listRowBackground(Palette.card) }
-        }.scrollContentBackground(.hidden).background(Palette.paper).navigationTitle("全部账目").toolbar(.visible, for: .navigationBar).overlay { if model.recentEntries.isEmpty { EmptyNote(symbol: "tray", title: "还没有记录", message: "保存一笔账目后，它会出现在这里。") } }
+        List { ForEach(model.recentEntries) { EntryListRow(entry: $0) } }
+            .listStyle(.insetGrouped).scrollContentBackground(.hidden).background(Palette.paper).navigationTitle("全部账目").toolbar(.visible, for: .navigationBar).accessibilityIdentifier("entriesList")
+            .overlay { if model.recentEntries.isEmpty { EmptyNote(symbol: "tray", title: "还没有记录", message: "保存一笔账目后，它会出现在这里。") } }
     }
 }
 
@@ -107,27 +127,23 @@ struct DraftsView: View {
     var body: some View {
         List {
             ForEach(model.drafts) { draft in
-                Button { model.editor = .init(draft: draft) } label: {
-                    HStack {
+                Button { Task { await model.openDraft(draft.id) } } label: {
+                    HStack(spacing: 12) {
                         Image(systemName: draft.needsRecognition ? "viewfinder" : "doc.text").foregroundStyle(Palette.sage)
                         VStack(alignment: .leading, spacing: 5) {
-                            Text(draft.entry.title.isEmpty ? "待补充的账单" : draft.entry.title).foregroundStyle(.primary)
+                            Text(draft.entry.displayTitle == draft.entry.kind.title ? "待补充的账单" : draft.entry.displayTitle).foregroundStyle(.primary)
                             Text(BookCalendar.format(draft.createdAt)).font(.caption).foregroundStyle(.secondary)
                         }
                         Spacer()
-                        if draft.entry.amount > 0 { Text(Money.currency(draft.entry.amount)).foregroundStyle(.primary) }
+                        if model.openingDraftID == draft.id { ProgressView() }
+                        else if draft.entry.amount > 0 { Text(Money.currency(draft.entry.amount)).foregroundStyle(.primary) }
+                    }.contentShape(Rectangle()).padding(.vertical, 5)
+                }.buttonStyle(.plain).accessibilityIdentifier("draftRow-" + draft.id).listRowBackground(Palette.card)
+                    .swipeActions(edge: .trailing, allowsFullSwipe: true) {
+                        Button("丢弃", role: .destructive) { Task { await model.discard(draft) } }
                     }
-                }
-                .listRowBackground(Palette.card)
-                .swipeActions {
-                    Button("丢弃", role: .destructive) {
-                        Task {
-                            if await model.perform({ try await $0.deleteDraft(id: draft.id) }) { AppStoragePaths.removeImage(draft.imageFilename) }
-                        }
-                    }
-                }
             }
-        }
-        .scrollContentBackground(.hidden).background(Palette.paper).navigationTitle("保留的草稿").toolbar(.visible, for: .navigationBar)
+        }.listStyle(.insetGrouped).scrollContentBackground(.hidden).background(Palette.paper).navigationTitle("保留的草稿").toolbar(.visible, for: .navigationBar)
+            .overlay { if model.drafts.isEmpty { EmptyNote(symbol: "tray", title: "没有待处理的草稿", message: "关闭确认页后，草稿会保留在这里。") } }
     }
 }

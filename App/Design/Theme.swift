@@ -16,7 +16,7 @@ struct PaperCard<Content: View>: View {
     var inset: CGFloat
     var content: Content
     init(inset: CGFloat = 20, @ViewBuilder content: () -> Content) { self.inset = inset; self.content = content() }
-    var body: some View { content.padding(inset).frame(maxWidth: .infinity, alignment: .leading).background(Palette.card, in: RoundedRectangle(cornerRadius: 24)).overlay(RoundedRectangle(cornerRadius: 24).strokeBorder(.primary.opacity(0.045))).shadow(color: .black.opacity(0.035), radius: 12, x: 0, y: 5) }
+    var body: some View { content.padding(inset).frame(maxWidth: .infinity, alignment: .leading).background { RoundedRectangle(cornerRadius: 24).fill(Palette.card).shadow(color: .black.opacity(0.035), radius: 8, x: 0, y: 4) }.overlay(RoundedRectangle(cornerRadius: 24).strokeBorder(.primary.opacity(0.045))) }
 }
 
 struct SectionLabel: View {
@@ -56,9 +56,9 @@ struct EmptyNote: View {
 }
 
 struct PrimaryButton: ButtonStyle {
-    func makeBody(configuration: Configuration) -> some View { configuration.label.font(.system(size: 16, weight: .semibold)).frame(maxWidth: .infinity).padding(.vertical, 16).foregroundStyle(.white).background(Palette.sage.opacity(configuration.isPressed ? 0.82 : 1), in: RoundedRectangle(cornerRadius: 18)).overlay(RoundedRectangle(cornerRadius: 18).strokeBorder(.white.opacity(0.14))).shadow(color: Palette.sage.opacity(configuration.isPressed ? 0.08 : 0.24), radius: configuration.isPressed ? 2 : 8, x: 0, y: configuration.isPressed ? 1 : 5).scaleEffect(configuration.isPressed ? 0.98 : 1).animation(.easeOut(duration: 0.16), value: configuration.isPressed) }
+    func makeBody(configuration: Configuration) -> some View { configuration.label.font(.system(size: 16, weight: .semibold)).frame(maxWidth: .infinity).padding(.vertical, 16).foregroundStyle(.white).background { RoundedRectangle(cornerRadius: 18).fill(Palette.sage).shadow(color: Palette.sage.opacity(0.18), radius: 6, x: 0, y: 4) }.overlay(RoundedRectangle(cornerRadius: 18).strokeBorder(.white.opacity(0.14))).opacity(configuration.isPressed ? 0.85 : 1).scaleEffect(configuration.isPressed ? 0.98 : 1).animation(.easeOut(duration: 0.12), value: configuration.isPressed) }
 }
 
 struct LiftButton: ButtonStyle {
-    func makeBody(configuration: Configuration) -> some View { configuration.label.shadow(color: Palette.sage.opacity(configuration.isPressed ? 0.02 : 0.12), radius: configuration.isPressed ? 2 : 8, x: 0, y: configuration.isPressed ? 1 : 5).scaleEffect(configuration.isPressed ? 0.97 : 1).animation(.easeOut(duration: 0.16), value: configuration.isPressed) }
+    func makeBody(configuration: Configuration) -> some View { configuration.label.scaleEffect(configuration.isPressed ? 0.97 : 1).animation(.easeOut(duration: 0.12), value: configuration.isPressed) }
 }

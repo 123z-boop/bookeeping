@@ -65,7 +65,7 @@ public struct Entry: Identifiable, Codable, Hashable, Sendable {
     public var displayTitle: String { !title.isEmpty ? title : (!merchant.isEmpty ? merchant : kind.title) }
 }
 
-public struct Draft: Identifiable, Codable, Sendable {
+public struct Draft: Identifiable, Codable, Equatable, Sendable {
     public var id: String
     public var entry: Entry
     public var imageFilename: String?
@@ -84,14 +84,14 @@ public enum EntryTimeline {
     }
 }
 
-public struct MonthBudget: Codable, Sendable {
+public struct MonthBudget: Codable, Equatable, Sendable {
     public var ledgerID: String
     public var month: String
     public var amount: Int64
     public init(ledgerID: String, month: String, amount: Int64) { self.ledgerID = ledgerID; self.month = month; self.amount = amount }
 }
 
-public struct BookkeepingSnapshot: Sendable {
+public struct BookkeepingSnapshot: Equatable, Sendable {
     public var ledgers: [Ledger]
     public var entries: [Entry]
     public var categories: [LedgerCategory]
@@ -100,7 +100,7 @@ public struct BookkeepingSnapshot: Sendable {
     public var defaultLedgerID: String
 }
 
-public struct WidgetSnapshot: Codable, Sendable {
+public struct WidgetSnapshot: Codable, Equatable, Sendable {
     public var ledgerName: String
     public var ledgerID: String
     public var budget: Int64?
@@ -135,7 +135,8 @@ public enum Money {
 }
 
 public enum BookCalendar {
-    public static var calendar: Calendar { var calendar = Calendar(identifier: .gregorian); calendar.timeZone = TimeZone(identifier: "Asia/Shanghai")!; calendar.locale = Locale(identifier: "zh_CN"); return calendar }
+    public static let calendar: Calendar = { var calendar = Calendar(identifier: .gregorian); calendar.timeZone = TimeZone(identifier: "Asia/Shanghai")!; calendar.locale = Locale(identifier: "zh_CN"); return calendar }()
+    private static let formats = DateFormats()
     public static func monthKey(_ date: Date) -> String { let parts = calendar.dateComponents([.year, .month], from: date); return String(format: "%04d-%02d", parts.year!, parts.month!) }
     public static func monthStart(_ date: Date) -> Date { calendar.dateInterval(of: .month, for: date)!.start }
     public static func monthEnd(_ date: Date) -> Date { calendar.dateInterval(of: .month, for: date)!.end }
@@ -144,11 +145,11 @@ public enum BookCalendar {
         let formatter = DateFormatter(); formatter.locale = Locale(identifier: "en_US_POSIX"); formatter.timeZone = calendar.timeZone; formatter.dateFormat = format; formatter.isLenient = false; return formatter.date(from: string)
     }
     public static func format(_ date: Date, _ format: String = "MM月dd日 HH:mm") -> String {
-        let formatter = DateFormatter(); formatter.locale = Locale(identifier: "zh_CN"); formatter.timeZone = calendar.timeZone; formatter.dateFormat = format; return formatter.string(from: date)
+        formats.string(date, format: format)
     }
 }
 
-public struct BudgetSummary: Sendable {
+public struct BudgetSummary: Equatable, Sendable {
     public let budget: Int64?
     public let spent: Int64
     public let income: Int64

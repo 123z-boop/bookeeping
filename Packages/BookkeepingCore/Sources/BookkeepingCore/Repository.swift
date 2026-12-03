@@ -82,6 +82,8 @@ public actor BookkeepingRepository {
     private let database: SQLDatabase
     private let encoder = JSONEncoder()
     private let decoder = JSONDecoder()
+    private var cachedSnapshot: BookkeepingSnapshot?
+    private var cachedDataVersion: String?
     public init(url: URL) throws {
         database = try SQLDatabase(url: url)
         let existing = try database.rows("SELECT id FROM objects WHERE kind='ledger' LIMIT 1")
@@ -103,15 +105,27 @@ public actor BookkeepingRepository {
     private func put<T: Encodable>(_ object: T, kind: String, id: String) throws {
         let data = try encoder.encode(object)
         try database.execute("INSERT INTO objects(kind,id,payload) VALUES(?,?,?) ON CONFLICT(kind,id) DO UPDATE SET payload=excluded.payload", [kind, id, String(decoding: data, as: UTF8.self)])
+        cachedSnapshot = nil
     }
-    private func remove(kind: String, id: String) throws { try database.execute("DELETE FROM objects WHERE kind=? AND id=?", [kind, id]) }
+    private func object<T: Decodable>(_ kind: String, id: String, as: T.Type) throws -> T? {
+        guard let payload = try database.rows("SELECT payload FROM objects WHERE kind=? AND id=?", [kind, id]).first?.first else { return nil }
+        return try decoder.decode(T.self, from: Data(payload.utf8))
+    }
+    private func remove(kind: String, id: String) throws { try database.execute("DELETE FROM objects WHERE kind=? AND id=?", [kind, id]); cachedSnapshot = nil }
     private func transaction<T>(_ body: () throws -> T) throws -> T {
         try database.execute("BEGIN IMMEDIATE")
         do { let value = try body(); try database.execute("COMMIT"); return value }
         catch { try? database.execute("ROLLBACK"); throw error }
     }
     public func snapshot() throws -> BookkeepingSnapshot {
-        .init(ledgers: try objects("ledger", as: Ledger.self), entries: try objects("entry", as: Entry.self).sorted { $0.paidAt > $1.paidAt }, categories: try objects("category", as: LedgerCategory.self), drafts: try objects("draft", as: Draft.self).sorted { $0.createdAt > $1.createdAt }, budgets: try objects("budget", as: MonthBudget.self), defaultLedgerID: try defaultLedgerID())
+        let version = try database.rows("PRAGMA data_version").first?.first
+        if let cachedSnapshot, version == cachedDataVersion { return cachedSnapshot }
+        // A read transaction keeps all tables consistent if another process writes concurrently.
+        try database.execute("BEGIN DEFERRED")
+        do {
+            let value = BookkeepingSnapshot(ledgers: try objects("ledger", as: Ledger.self), entries: try objects("entry", as: Entry.self).sorted { $0.paidAt == $1.paidAt ? $0.id < $1.id : $0.paidAt > $1.paidAt }, categories: try objects("category", as: LedgerCategory.self), drafts: try objects("draft", as: Draft.self).sorted { $0.createdAt == $1.createdAt ? $0.id < $1.id : $0.createdAt > $1.createdAt }, budgets: try objects("budget", as: MonthBudget.self), defaultLedgerID: try defaultLedgerID())
+            try database.execute("COMMIT"); cachedSnapshot = value; cachedDataVersion = version; return value
+        } catch { try? database.execute("ROLLBACK"); throw error }
     }
     public func defaultLedgerID() throws -> String {
         let setting = try database.rows("SELECT payload FROM objects WHERE kind='setting' AND id='defaultLedger'")
@@ -122,6 +136,7 @@ public actor BookkeepingRepository {
     public func setDefaultLedger(_ id: String) throws {
         guard try objects("ledger", as: Ledger.self).contains(where: { $0.id == id && !$0.archived }) else { throw BookkeepingError.missingLedger }
         try database.execute("INSERT OR REPLACE INTO objects(kind,id,payload) VALUES('setting','defaultLedger',?)", [id])
+        cachedSnapshot = nil
     }
     public func saveLedger(_ ledger: Ledger) throws {
         guard !ledger.name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { throw BookkeepingError.missingLedger }
@@ -145,7 +160,7 @@ public actor BookkeepingRepository {
         guard try database.rows("SELECT id FROM saved_drafts WHERE id=?", [draft.id]).isEmpty else { return }
         try put(draft, kind: "draft", id: draft.id)
     }
-    public func draft(id: String) throws -> Draft? { try objects("draft", as: Draft.self).first { $0.id == id } }
+    public func draft(id: String) throws -> Draft? { try object("draft", id: id, as: Draft.self) }
     public func deleteDraft(id: String) throws {
         try transaction { try database.execute("INSERT OR IGNORE INTO saved_drafts(id,entry_id) VALUES(?,'')", [id]); try remove(kind: "draft", id: id) }
     }
@@ -159,7 +174,7 @@ public actor BookkeepingRepository {
         guard try objects("ledger", as: Ledger.self).contains(where: { $0.id == entry.ledgerID && !$0.archived }) else { throw BookkeepingError.missingLedger }
         try transaction {
             if let draftID, !(try database.rows("SELECT id FROM saved_drafts WHERE id=?", [draftID])).isEmpty { throw BookkeepingError.draftAlreadySaved }
-            let previous = try objects("entry", as: Entry.self).first { $0.id == entry.id }
+            let previous = try object("entry", id: entry.id, as: Entry.self)
             let key = entry.transactionID.isEmpty ? nil : entry.channel + ":" + entry.transactionID + ":" + entry.kind.rawValue
             if !allowDuplicate, let duplicate = try duplicateEntryID(for: entry) { throw BookkeepingError.duplicate(duplicate) }
             if let previous, !previous.transactionID.isEmpty { try database.execute("DELETE FROM transaction_keys WHERE entry_id=?", [entry.id]) }

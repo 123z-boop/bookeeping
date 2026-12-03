@@ -5,14 +5,31 @@ final class YubaiUITests: XCTestCase {
     private func launch(_ extra: [String] = [], store: String = UUID().uuidString) -> XCUIApplication {
         let app = XCUIApplication(); app.launchArguments = ["--uitesting", "--test-store=" + store] + extra; app.launch(); return app
     }
+    private func reveal(_ element: XCUIElement, in app: XCUIApplication) {
+        for _ in 0..<5 { if element.exists && element.isHittable { return }; app.swipeUp() }
+        XCTAssertTrue(element.exists && element.isHittable)
+    }
     private func enter(_ app: XCUIApplication, amount: String, title: String) {
         let field = app.textFields["amountInput"]; XCTAssertTrue(field.waitForExistence(timeout: 8)); field.tap(); field.typeText(amount)
         let name = app.textFields["entryTitle"]; name.tap(); name.typeText(title)
         if app.buttons["收起键盘"].exists { app.buttons["收起键盘"].tap() }
     }
-    func testManualEntryEditingAndVisibleDeletion() throws {
+    private func firstEntry(_ app: XCUIApplication) -> XCUIElement {
+        app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "entryRow-")).firstMatch
+    }
+    private func firstDraft(_ app: XCUIApplication) -> XCUIElement {
+        app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "draftRow-")).firstMatch
+    }
+    private func swipeDelete(_ row: XCUIElement, in app: XCUIApplication) {
+        XCTAssertTrue(row.waitForExistence(timeout: 8)); row.swipeLeft()
+        let remove = app.buttons["删除"].firstMatch
+        if remove.waitForExistence(timeout: 2) { remove.tap() }
+        // A full swipe is also allowed to execute deletion directly.
+        XCTAssertTrue(app.buttons["undoDelete"].waitForExistence(timeout: 8))
+    }
+    func testManualEntrySwipeDeletionAndUndo() throws {
         let app = launch()
-        let newEntry = app.buttons["newEntry"]; XCTAssertTrue(newEntry.waitForExistence(timeout: 15)); newEntry.tap()
+        XCTAssertTrue(app.buttons["newEntry"].waitForExistence(timeout: 15)); app.buttons["newEntry"].tap()
         enter(app, amount: "25.50", title: "Lunch test")
         XCTAssertFalse(app.staticTexts["支付渠道"].exists)
         XCTAssertTrue(app.buttons["saveEntry"].isHittable)
@@ -21,29 +38,65 @@ final class YubaiUITests: XCTestCase {
         app.buttons["saveEntry"].tap()
         let saved = app.staticTexts["Lunch test"]; XCTAssertTrue(saved.waitForExistence(timeout: 8)); saved.firstMatch.tap()
         XCTAssertEqual(app.textFields["amountInput"].value as? String, "25.50")
-        let remove = app.buttons["deleteEntry"]; XCTAssertTrue(remove.isHittable); remove.tap()
-        app.alerts.buttons["删除账目"].tap()
-        XCTAssertTrue(app.buttons["newEntry"].waitForExistence(timeout: 8))
+        XCTAssertFalse(app.buttons["deleteEntry"].exists); app.buttons["closeEditor"].tap()
+        swipeDelete(firstEntry(app), in: app)
         XCTAssertFalse(app.staticTexts["Lunch test"].exists)
+        app.buttons["undoDelete"].tap()
+        XCTAssertTrue(app.staticTexts["Lunch test"].waitForExistence(timeout: 8))
+        app.tabBars.buttons["搜索"].tap()
+        XCTAssertTrue(app.textFields["searchField"].waitForExistence(timeout: 5))
+        app.textFields["searchField"].tap(); app.textFields["searchField"].typeText("Lunch test\n")
+        let row = firstEntry(app); reveal(row, in: app)
+        swipeDelete(row, in: app)
+        XCTAssertTrue(app.staticTexts["还没找到这笔账"].waitForExistence(timeout: 8))
+    }
+    func testDraftReopensRepeatedlyWithoutRelaunch() throws {
+        let app = launch()
+        XCTAssertTrue(app.buttons["newEntry"].waitForExistence(timeout: 15)); app.buttons["newEntry"].tap()
+        enter(app, amount: "18.80", title: "Repeated draft")
+        app.buttons["closeEditor"].tap()
+        let drafts = app.buttons["openDrafts"]; reveal(drafts, in: app); drafts.tap()
+        for _ in 0..<3 {
+            let row = firstDraft(app); XCTAssertTrue(row.waitForExistence(timeout: 8)); row.tap()
+            XCTAssertTrue(app.textFields["amountInput"].waitForExistence(timeout: 5))
+            XCTAssertEqual(app.textFields["amountInput"].value as? String, "18.80")
+            XCTAssertEqual(app.textFields["entryTitle"].value as? String, "Repeated draft")
+            app.buttons["closeEditor"].tap()
+            XCTAssertTrue(app.navigationBars["保留的草稿"].waitForExistence(timeout: 5))
+        }
+        firstDraft(app).tap(); XCTAssertTrue(app.buttons["saveEntry"].waitForExistence(timeout: 5)); app.buttons["saveEntry"].tap()
+        XCTAssertTrue(app.staticTexts["Repeated draft"].waitForExistence(timeout: 8))
+        XCTAssertFalse(app.navigationBars["保留的草稿"].exists)
     }
     func testClosingDraftPreservesEditsAfterRelaunch() throws {
-        let store = UUID().uuidString
-        let app = launch(store: store)
+        let store = UUID().uuidString, app = launch(store: store)
         XCTAssertTrue(app.buttons["newEntry"].waitForExistence(timeout: 15)); app.buttons["newEntry"].tap()
-        enter(app, amount: "18.80", title: "Keep this draft")
-        app.buttons["closeEditor"].tap()
-        XCTAssertTrue(app.staticTexts["还有 1 笔草稿"].waitForExistence(timeout: 8))
+        enter(app, amount: "18.80", title: "Keep this draft"); app.buttons["closeEditor"].tap()
+        let drafts = app.buttons["openDrafts"]; reveal(drafts, in: app)
         app.terminate(); app.launch()
-        let drafts = app.staticTexts["还有 1 笔草稿"]; XCTAssertTrue(drafts.waitForExistence(timeout: 15)); drafts.tap()
-        let retained = app.staticTexts["Keep this draft"]; XCTAssertTrue(retained.waitForExistence(timeout: 8)); retained.tap()
+        XCTAssertTrue(app.buttons["newEntry"].waitForExistence(timeout: 15)); reveal(drafts, in: app); drafts.tap()
+        let row = firstDraft(app); XCTAssertTrue(row.waitForExistence(timeout: 8)); row.tap()
+        XCTAssertTrue(app.textFields["amountInput"].waitForExistence(timeout: 5))
         XCTAssertEqual(app.textFields["amountInput"].value as? String, "18.80")
         XCTAssertEqual(app.textFields["entryTitle"].value as? String, "Keep this draft")
         app.buttons["saveEntry"].tap()
         XCTAssertTrue(app.staticTexts["Keep this draft"].waitForExistence(timeout: 8))
     }
+    func testAllEntriesUseNativeSwipeDeletion() throws {
+        let app = launch(["--preview-seed"])
+        XCTAssertTrue(app.buttons["newEntry"].waitForExistence(timeout: 20))
+        let all = app.buttons["allEntries"]; reveal(all, in: app); all.tap()
+        XCTAssertTrue(app.navigationBars["全部账目"].waitForExistence(timeout: 5))
+        let row = firstEntry(app); XCTAssertTrue(row.waitForExistence(timeout: 8))
+        let identifier = row.identifier
+        row.swipeLeft()
+        let remove = app.buttons["删除"].firstMatch
+        if remove.waitForExistence(timeout: 2) { attach("08-左滑删除", app); remove.tap() }
+        XCTAssertTrue(app.buttons["undoDelete"].waitForExistence(timeout: 8))
+        XCTAssertFalse(app.buttons[identifier].exists)
+    }
     func testHistoricalSaveIsVisibleAndDuplicateCanBeConfirmed() throws {
-        let store = UUID().uuidString
-        let app = launch(["--historic-smoke"], store: store)
+        let app = launch(["--historic-smoke"])
         XCTAssertTrue(app.buttons["saveEntry"].waitForExistence(timeout: 15)); app.buttons["saveEntry"].tap()
         let saved = app.staticTexts["Historic water"]; XCTAssertTrue(saved.waitForExistence(timeout: 8)); XCTAssertTrue(saved.firstMatch.isHittable)
         app.terminate(); app.launch()
@@ -59,21 +112,33 @@ final class YubaiUITests: XCTestCase {
         XCTAssertTrue(app.alerts.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "缺少付款截图")).firstMatch.exists)
     }
     func testRealVisionReceiptRecognition() throws {
-        let app = launch(["--intent-smoke"])
-        let amount = app.textFields["amountInput"]; XCTAssertTrue(amount.waitForExistence(timeout: 20))
+        let app = launch(["--intent-smoke"]), amount = app.textFields["amountInput"]
+        XCTAssertTrue(amount.waitForExistence(timeout: 20))
         let expectation = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value == %@", "9.91"), object: amount)
         XCTAssertEqual(XCTWaiter.wait(for: [expectation], timeout: 30), .completed)
         attach("03-截图自动预填", app)
-        app.buttons["商户及原始信息"].tap()
-        XCTAssertTrue(app.textFields["merchantInput"].waitForExistence(timeout: 5))
+        app.buttons["商户及原始信息"].tap(); XCTAssertTrue(app.textFields["merchantInput"].waitForExistence(timeout: 5))
         XCTAssertEqual(app.textFields["merchantInput"].value as? String, "美团")
         app.buttons["closeEditor"].tap()
-        XCTAssertTrue(app.staticTexts["还有 1 笔草稿"].waitForExistence(timeout: 8))
+        let drafts = app.buttons["openDrafts"]; reveal(drafts, in: app); drafts.tap(); firstDraft(app).tap()
+        XCTAssertTrue(amount.waitForExistence(timeout: 8)); XCTAssertEqual(amount.value as? String, "9.91")
+        app.buttons["closeEditor"].tap(); firstDraft(app).tap()
+        XCTAssertTrue(amount.waitForExistence(timeout: 8)); XCTAssertEqual(amount.value as? String, "9.91")
+    }
+    func testLargeLedgerScrollingPerformance() throws {
+        let app = launch(["--stress-seed"])
+        XCTAssertTrue(app.navigationBars["全部账目"].waitForExistence(timeout: 45))
+        let list = app.descendants(matching: .any).matching(identifier: "entriesList").firstMatch
+        XCTAssertTrue(list.waitForExistence(timeout: 10))
+        let options = XCTMeasureOptions(); options.iterationCount = 3
+        measure(metrics: [XCTOSSignpostMetric.scrollDecelerationMetric, XCTMemoryMetric(application: app)], options: options) {
+            list.swipeUp(velocity: .fast); list.swipeUp(velocity: .fast); list.swipeDown(velocity: .fast)
+        }
+        XCTAssertTrue(firstEntry(app).isHittable)
     }
     func testOverviewSearchAndTabScreenshots() throws {
         let app = launch(["--preview-seed"])
-        XCTAssertTrue(app.staticTexts["午间的家常饭"].waitForExistence(timeout: 20))
-        attach("01-总览", app)
+        XCTAssertTrue(app.buttons["newEntry"].waitForExistence(timeout: 20)); attach("01-总览", app)
         app.tabBars.buttons["账本"].tap(); attach("04-独立账本", app)
         app.tabBars.buttons["搜索"].tap()
         XCTAssertTrue(app.textFields["searchField"].waitForExistence(timeout: 5)); app.buttons["买水"].tap()

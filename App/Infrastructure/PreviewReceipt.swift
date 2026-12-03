@@ -5,6 +5,14 @@ import UniformTypeIdentifiers
 import BookkeepingCore
 
 enum PreviewReceipt {
+    @MainActor static func seedStress(model: AppModel) async {
+        if await model.perform({ repository in
+            let ledger = try await repository.defaultLedgerID(), now = Date()
+            for index in 0..<1500 {
+                try await repository.saveEntry(Entry(ledgerID: ledger, amount: Int64(index + 100), paidAt: now.addingTimeInterval(-Double(index) * 60), title: "Stress \(index)", categoryID: index % 2 == 0 ? "daily" : "lunch"))
+            }
+        }) { model.overviewPath = [.entries] }
+    }
     @MainActor static func openHistoric(model: AppModel) async {
         do {
             let repository = try Persistence.repository()
@@ -20,7 +28,7 @@ enum PreviewReceipt {
     }
     @MainActor static func openThroughIntent(model: AppModel) async {
         do {
-            var intent = PreparePaymentDraftIntent()
+            let intent = PreparePaymentDraftIntent()
             intent.image = IntentFile(data: data(), filename: "synthetic-receipt.png", type: .png)
             _ = try await intent.perform()
             await model.consumePendingDraft()
