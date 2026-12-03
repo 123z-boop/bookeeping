@@ -66,8 +66,9 @@ final class YubaiUITests: XCTestCase {
             XCTAssertTrue(app.navigationBars["保留的草稿"].waitForExistence(timeout: 5))
         }
         firstDraft(app).tap(); XCTAssertTrue(app.buttons["saveEntry"].waitForExistence(timeout: 5)); app.buttons["saveEntry"].tap()
+        let returned = XCTNSPredicateExpectation(predicate: NSPredicate(format: "exists == false"), object: app.navigationBars["保留的草稿"])
+        XCTAssertEqual(XCTWaiter.wait(for: [returned], timeout: 5), .completed)
         XCTAssertTrue(app.staticTexts["Repeated draft"].waitForExistence(timeout: 8))
-        XCTAssertFalse(app.navigationBars["保留的草稿"].exists)
     }
     func testClosingDraftPreservesEditsAfterRelaunch() throws {
         let store = UUID().uuidString, app = launch(store: store)

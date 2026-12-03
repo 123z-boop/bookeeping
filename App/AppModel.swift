@@ -30,7 +30,6 @@ enum OverviewRoute: Hashable { case drafts, entries, shortcut }
     private var refreshTask: Task<Void, Never>?
     private var refreshRequested = false
     private var projectionTask: Task<Void, Never>?
-    private var returnHomeAfterDismiss = false
     private var lastCurrentMonth = BookCalendar.monthKey(Date())
     private var lastDay = ""
 
@@ -133,11 +132,8 @@ enum OverviewRoute: Hashable { case drafts, entries, shortcut }
     }
     func edit(_ entry: Entry) { editor = .init(draft: Draft(id: "edit-" + entry.id, entry: entry), isExisting: true) }
     func closeEditor(saved entry: Entry? = nil) {
-        if let entry { selectedLedgerID = entry.ledgerID; savedEntryID = entry.id; returnHomeAfterDismiss = true }
+        if let entry { selectedLedgerID = entry.ledgerID; savedEntryID = entry.id; overviewPath = []; tab = 0 }
         editor = nil
-    }
-    func editorDidDismiss() {
-        if returnHomeAfterDismiss { returnHomeAfterDismiss = false; overviewPath = []; tab = 0 }
     }
     func showToast(_ message: String, undo: Entry? = nil) {
         toastTask?.cancel(); toast = message; undoEntry = undo
