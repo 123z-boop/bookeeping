@@ -140,7 +140,7 @@ struct DraftsView: View {
                     }.contentShape(Rectangle()).padding(.vertical, 5)
                 }.buttonStyle(.plain).accessibilityIdentifier("draftRow-" + draft.id).listRowBackground(Palette.card)
                     .swipeActions(edge: .trailing, allowsFullSwipe: true) {
-                        Button("丢弃", role: .destructive) { Task { await model.discard(draft) } }
+                        Button("丢弃", role: .destructive) { Task { await model.discard(draft) } }.tint(.red)
                     }
             }
         }.listStyle(.insetGrouped).scrollContentBackground(.hidden).background(Palette.paper).navigationTitle("保留的草稿").toolbar(.visible, for: .navigationBar)

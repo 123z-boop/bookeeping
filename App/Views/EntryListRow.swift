@@ -14,7 +14,7 @@ struct EntryListRow: View {
         }.buttonStyle(.plain).accessibilityIdentifier("entryRow-" + entry.id)
             .listRowBackground(Palette.card)
             .swipeActions(edge: .trailing, allowsFullSwipe: true) {
-                Button(role: .destructive) { Task { await model.delete(entry) } } label: { Label("删除", systemImage: "trash") }
+                Button(role: .destructive) { Task { await model.delete(entry) } } label: { Label("删除", systemImage: "trash") }.tint(.red)
             }
     }
 }
