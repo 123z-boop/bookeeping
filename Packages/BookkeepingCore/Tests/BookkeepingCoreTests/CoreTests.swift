@@ -1,7 +1,68 @@
 import XCTest
+import CSQLite
 @testable import BookkeepingCore
 
 final class CoreTests: XCTestCase {
+    func testHistoricalEntriesAreRecentWithoutChangingMonthlyBudget() {
+        let now = BookCalendar.date("2026-12-03 13:00:00")!
+        let old = Entry(ledgerID: "a", amount: 2000, paidAt: BookCalendar.date("2026-10-26 17:13:05")!, createdAt: now)
+        let current = Entry(ledgerID: "a", amount: 991, paidAt: now, createdAt: now.addingTimeInterval(-60))
+        let elsewhere = Entry(ledgerID: "b", amount: 100, createdAt: now.addingTimeInterval(1))
+        XCTAssertEqual(EntryTimeline.recent([current, elsewhere, old], ledgerID: "a").map(\.id), [old.id, current.id])
+        XCTAssertEqual(BudgetSummary(ledgerID: "a", budget: 10000, entries: [old, current], date: now).spent, 991)
+    }
+    func testDraftEditsPersistAndOldDraftsRemainReadable() async throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let repository = try BookkeepingRepository(url: directory.appendingPathComponent("test.sqlite"))
+        let ledger = try await repository.defaultLedgerID()
+        let draft = Draft(entry: Entry(ledgerID: ledger, amount: 2000, title: "Edited purpose", note: "Two bottles"), needsRecognition: true, editedFields: ["title", "note"])
+        try await repository.saveDraft(draft)
+        let reopened = try await repository.draft(id: draft.id)
+        XCTAssertEqual(reopened?.entry.title, "Edited purpose"); XCTAssertEqual(reopened?.editedFields, ["title", "note"]); XCTAssertEqual(reopened?.needsRecognition, true)
+        var legacy = try XCTUnwrap(JSONSerialization.jsonObject(with: JSONEncoder().encode(draft)) as? [String: Any])
+        legacy.removeValue(forKey: "editedFields")
+        let decoded = try JSONDecoder().decode(Draft.self, from: JSONSerialization.data(withJSONObject: legacy))
+        XCTAssertNil(decoded.editedFields); XCTAssertEqual(decoded.entry.note, "Two bottles")
+        try await repository.deleteDraft(id: draft.id)
+        try await repository.saveDraft(draft)
+        let discarded = try await repository.draft(id: draft.id); XCTAssertNil(discarded)
+    }
+    func testConfirmedDuplicatesSurviveBackupAndIndependentDeletion() async throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let repository = try BookkeepingRepository(url: directory.appendingPathComponent("test.sqlite"))
+        let ledger = try await repository.defaultLedgerID()
+        let first = Entry(ledgerID: ledger, amount: 2000, channel: "微信", transactionID: "ORDER-SAME")
+        let second = Entry(ledgerID: ledger, amount: 2000, channel: "微信", transactionID: "ORDER-SAME")
+        try await repository.saveEntry(first)
+        do { try await repository.saveEntry(second); XCTFail("Unconfirmed duplicate accepted") } catch BookkeepingError.duplicate {} catch { throw error }
+        try await repository.saveEntry(second, allowDuplicate: true)
+        let backup = try await repository.exportBackup(); try await repository.restoreBackup(backup)
+        let restored = try await repository.snapshot(); XCTAssertEqual(restored.entries.count, 2)
+        try await repository.deleteEntry(id: first.id)
+        let third = Entry(ledgerID: ledger, amount: 2000, channel: "微信", transactionID: "ORDER-SAME")
+        let duplicate = try await repository.duplicateEntryID(for: third); XCTAssertEqual(duplicate, second.id)
+        try await repository.deleteEntry(id: second.id)
+        try await repository.saveEntry(third)
+        let final = try await repository.snapshot(); XCTAssertEqual(final.entries.map(\.id), [third.id])
+    }
+    func testLegacyUniqueTransactionIndexMigratesWithoutLosingData() async throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        let url = directory.appendingPathComponent("legacy.sqlite")
+        var database: OpaquePointer?
+        XCTAssertEqual(sqlite3_open(url.path, &database), SQLITE_OK)
+        let legacySQL = "CREATE TABLE transaction_keys (key TEXT PRIMARY KEY, entry_id TEXT NOT NULL); INSERT INTO transaction_keys VALUES('微信:LEGACY:expense','legacy-entry');"
+        XCTAssertEqual(sqlite3_exec(database, legacySQL, nil, nil, nil), SQLITE_OK); sqlite3_close(database)
+        let repository = try BookkeepingRepository(url: url)
+        let ledger = try await repository.defaultLedgerID()
+        let incoming = Entry(ledgerID: ledger, amount: 100, channel: "微信", transactionID: "LEGACY")
+        let duplicate = try await repository.duplicateEntryID(for: incoming); XCTAssertEqual(duplicate, "legacy-entry")
+        try await repository.saveEntry(incoming, allowDuplicate: true)
+        let current = try await repository.snapshot(); XCTAssertEqual(current.entries.first?.id, incoming.id)
+    }
     func rows(_ strings: [String]) -> [RecognizedLine] {
         strings.enumerated().map { .init(text: $0.element, x: 0.1, y: 0.95 - Double($0.offset) * 0.04, height: $0.element.hasPrefix("-") && $0.element.count < 10 ? 0.045 : 0.02) }
     }

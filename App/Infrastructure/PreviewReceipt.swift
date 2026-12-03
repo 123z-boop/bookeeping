@@ -2,15 +2,28 @@
 import UIKit
 import AppIntents
 import UniformTypeIdentifiers
+import BookkeepingCore
 
 enum PreviewReceipt {
+    @MainActor static func openHistoric(model: AppModel) async {
+        do {
+            let repository = try Persistence.repository()
+            let id = UUID().uuidString
+            let entry = Entry(ledgerID: try await repository.defaultLedgerID(), amount: 2000, paidAt: BookCalendar.date("2026-10-26 17:13:05")!, title: "Historic water", merchant: "Synthetic store", transactionID: "TEST-HISTORIC", sourceDraftID: id)
+            let draft = Draft(id: id, entry: entry)
+            try await repository.saveDraft(draft); model.editor = .init(draft: draft)
+        } catch { model.error = error.localizedDescription }
+    }
+    @MainActor static func missingImage(model: AppModel) async {
+        do { _ = try await PreparePaymentDraftIntent().perform(); model.error = "错误：缺少截图时仍然成功。" }
+        catch { model.error = error.localizedDescription }
+    }
     @MainActor static func openThroughIntent(model: AppModel) async {
         do {
             var intent = PreparePaymentDraftIntent()
             intent.image = IntentFile(data: data(), filename: "synthetic-receipt.png", type: .png)
-            let result = try await intent.perform()
-            if let url = result.value { await model.open(url) }
-            else { model.error = "快捷指令未返回草稿链接。" }
+            _ = try await intent.perform()
+            await model.consumePendingDraft()
         } catch { model.error = error.localizedDescription }
     }
     static func data() -> Data {

@@ -8,9 +8,10 @@ struct OverviewView: View {
     @State private var settingsSheet = false
     @State private var photo: PhotosPickerItem?
     var body: some View {
-        ScrollView {
+        VStack(spacing: 0) {
+            heading.padding(.horizontal, 22).padding(.top, 8).padding(.bottom, 12)
+            ScrollViewReader { proxy in ScrollView {
             VStack(alignment: .leading, spacing: 20) {
-                heading
                 monthPicker
                 spendingCard
                 dailyCard
@@ -20,15 +21,17 @@ struct OverviewView: View {
                         HStack(spacing: 12) { Image(systemName: "tray").foregroundStyle(Palette.sage); VStack(alignment: .leading, spacing: 4) { Text("还有 \(model.drafts.count) 笔草稿").font(.subheadline.weight(.medium)); Text("补充细节，再放心保存").font(.caption).foregroundStyle(.secondary) }; Spacer(); Image(systemName: "chevron.right").font(.caption).foregroundStyle(.secondary) }.padding(18).background(Palette.card, in: RoundedRectangle(cornerRadius: 20))
                     }.buttonStyle(.plain)
                 }
-                HStack { SectionLabel(title: "最近的日常", caption: "\(model.monthEntries.count) 笔记录"); Spacer(); NavigationLink { EntriesListView() } label: { Text("全部").font(.caption).foregroundStyle(Palette.sage) } }
+                HStack { SectionLabel(title: "最近的日常", caption: "\(model.recentEntries.count) 笔记录"); Spacer(); NavigationLink { EntriesListView() } label: { Text("全部").font(.caption).foregroundStyle(Palette.sage) } }.id("recentEntries")
+                Text("全部月份 · 按记账时间").font(.caption2).foregroundStyle(.secondary).padding(.top, -12)
                 PaperCard {
-                    if model.monthEntries.isEmpty { EmptyNote(symbol: "leaf", title: "给生活留一点余白", message: "从第一笔开始，慢慢看清钱去了哪里。") }
-                    else { VStack(spacing: 0) { ForEach(Array(model.monthEntries.prefix(6).enumerated()), id: \.element.id) { index, entry in Button { model.edit(entry) } label: { EntryRow(entry: entry, category: model.category(entry.categoryID), showDate: true) }.buttonStyle(.plain); if index < min(5, model.monthEntries.count - 1) { Divider().opacity(0.4).padding(.leading, 57) } } } }
+                    if model.recentEntries.isEmpty { EmptyNote(symbol: "leaf", title: "给生活留一点余白", message: "从第一笔开始，慢慢看清钱去了哪里。") }
+                    else { VStack(spacing: 0) { ForEach(Array(model.recentEntries.prefix(6).enumerated()), id: \.element.id) { index, entry in Button { model.edit(entry) } label: { EntryRow(entry: entry, category: model.category(entry.categoryID), showDate: true) }.buttonStyle(.plain); if index < min(5, model.recentEntries.count - 1) { Divider().opacity(0.4).padding(.leading, 57) } } } }
                 }
                 Text("每一笔，都为更从容的生活。\n所有账目与识别均在本机处理。")
                     .font(.system(size: 11)).foregroundStyle(.secondary).lineSpacing(5).frame(maxWidth: .infinity).padding(.vertical, 12)
             }.padding(.horizontal, 22).padding(.top, 14).padding(.bottom, 22)
-        }.background(Palette.paper).navigationBarHidden(true)
+            }.clipped().onChange(of: model.savedEntryID) { _, _ in proxy.scrollTo("recentEntries", anchor: .top) }.task { if model.savedEntryID != nil { proxy.scrollTo("recentEntries", anchor: .top) } } }
+        }.background(Palette.paper.ignoresSafeArea()).navigationBarHidden(true)
             .sheet(isPresented: $budgetSheet) { BudgetEditor().environmentObject(model) }
             .sheet(isPresented: $settingsSheet) { NavigationStack { SettingsView() }.environmentObject(model) }
             .onChange(of: photo) { _, value in Task { do { if let data = try await value?.loadTransferable(type: Data.self) { await model.importImage(data) } } catch { model.error = error.localizedDescription }; photo = nil } }
@@ -83,7 +86,7 @@ struct OverviewView: View {
             Button { Task { await model.newEntry() } } label: { actionLabel("记一笔", "plus", prominent: true) }.accessibilityIdentifier("newEntry")
             PhotosPicker(selection: $photo, matching: .images) { actionLabel("识别截图", "viewfinder") }
             NavigationLink { ShortcutGuideView() } label: { actionLabel("控制中心", "switch.2") }
-        }.buttonStyle(.plain)
+        }.buttonStyle(LiftButton())
     }
     private func actionLabel(_ text: String, _ symbol: String, prominent: Bool = false) -> some View {
         VStack(spacing: 9) { Image(systemName: symbol).font(.system(size: 20, weight: .medium)); Text(text).font(.system(size: 11, weight: .medium)) }.frame(maxWidth: .infinity).padding(.vertical, 19).foregroundStyle(prominent ? Color.white : .primary).background(prominent ? Palette.sage : Palette.card, in: RoundedRectangle(cornerRadius: 20))
@@ -94,8 +97,8 @@ struct EntriesListView: View {
     @EnvironmentObject private var model: AppModel
     var body: some View {
         List {
-            ForEach(model.monthEntries) { entry in Button { model.edit(entry) } label: { EntryRow(entry: entry, category: model.category(entry.categoryID), showDate: true) }.buttonStyle(.plain).listRowBackground(Palette.card).swipeActions { Button("删除", role: .destructive) { Task { _ = await model.perform { try await $0.deleteEntry(id: entry.id) } } } } }
-        }.scrollContentBackground(.hidden).background(Palette.paper).navigationTitle("本月账目").toolbar(.visible, for: .navigationBar).overlay { if model.monthEntries.isEmpty { EmptyNote(symbol: "tray", title: "还没有记录", message: "保存一笔账目后，它会出现在这里。") } }
+            ForEach(model.recentEntries) { entry in Button { model.edit(entry) } label: { EntryRow(entry: entry, category: model.category(entry.categoryID), showDate: true) }.buttonStyle(.plain).listRowBackground(Palette.card) }
+        }.scrollContentBackground(.hidden).background(Palette.paper).navigationTitle("全部账目").toolbar(.visible, for: .navigationBar).overlay { if model.recentEntries.isEmpty { EmptyNote(symbol: "tray", title: "还没有记录", message: "保存一笔账目后，它会出现在这里。") } }
     }
 }
 
@@ -125,6 +128,6 @@ struct DraftsView: View {
                 }
             }
         }
-        .scrollContentBackground(.hidden).background(Palette.paper).navigationTitle("未保存草稿").toolbar(.visible, for: .navigationBar)
+        .scrollContentBackground(.hidden).background(Palette.paper).navigationTitle("保留的草稿").toolbar(.visible, for: .navigationBar)
     }
 }

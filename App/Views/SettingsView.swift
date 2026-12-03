@@ -38,7 +38,7 @@ struct SettingsView: View {
                 Label("显示默认入账账本的预算", systemImage: "rectangle.split.2x1").font(.subheadline)
                 Text(AppStoragePaths.hasSharedContainer ? "已启用共享数据。保存账目后会请求更新，具体刷新时间由 iOS 安排。" : "当前安装未提供小组件共享空间，主 App 可正常使用。若小组件不显示账目，请按随包签名说明保留共享权限。").font(.caption).foregroundStyle(.secondary)
             }.listRowBackground(Palette.card)
-            Section { Text("识别与搜索均在手机本地进行，不上传截图或账目。金额按分精确保存，预算按北京时间自然月计算。商品描述不完整时，请在确认页补充用途或备注。").font(.caption).foregroundStyle(.secondary).lineSpacing(5); HStack { Text("版本"); Spacer(); Text("1.0.0").foregroundStyle(.secondary) } }.listRowBackground(Palette.card)
+            Section { Text("识别与搜索均在手机本地进行，不上传截图或账目。金额按分精确保存，预算按北京时间自然月计算。商品描述不完整时，请在确认页补充用途或备注。").font(.caption).foregroundStyle(.secondary).lineSpacing(5); HStack { Text("版本"); Spacer(); Text(Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "1.1.0").foregroundStyle(.secondary) } }.listRowBackground(Palette.card)
         }.scrollContentBackground(.hidden).background(Palette.paper).navigationTitle("设置").navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .topBarTrailing) { Button("完成") { dismiss() } } }
             .fileExporter(isPresented: $exporting, document: exportDocument, contentType: exportType, defaultFilename: exportName) { result in if case .failure(let error) = result { model.error = error.localizedDescription } }
@@ -104,9 +104,9 @@ struct ShortcutGuideView: View {
     private let steps: [(String, String)] = [
         ("创建「余白记账」快捷指令", "在系统快捷指令 App 点 +，按下面顺序添加动作。"),
         ("隐藏控制中心", "添加「显示控制中心」动作，将操作改为「隐藏」。iOS 18.1 及以上支持。"),
-        ("等待 1 秒，然后截屏", "添加「等待」并设置 1 秒，再添加「截屏」。让控制中心先完全收起。"),
-        ("创建付款截图草稿", "搜索「余白记账」，添加「创建付款截图草稿」，图片参数选择上一步的截屏结果。"),
-        ("打开返回的链接", "添加「打开 URL」，URL 选择上一步返回的结果。这样会直接打开这笔草稿的编辑页。"),
+        ("等待 1 秒", "添加「等待」动作，设置为 1 秒，让控制中心完全收起。"),
+        ("截屏：这一步不能省略", "单独添加系统「截屏」动作。它需要位于等待之后、创建草稿之前。"),
+        ("创建付款截图草稿", "搜索「余白记账」，添加此动作。点「付款截图」参数，明确选择上一步的「截屏」变量，不能留在「选取」。新版会自行打开确认页，删除原来的「打开 URL」动作。"),
         ("加入控制中心", "下拉控制中心，长按空白区域 → 添加控制 → 快捷指令 → 选择刚创建的「余白记账」。")
     ]
     var body: some View {

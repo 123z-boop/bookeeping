@@ -72,8 +72,15 @@ public struct Draft: Identifiable, Codable, Sendable {
     public var needsRecognition: Bool
     public var warnings: [String]
     public var createdAt: Date
-    public init(id: String = UUID().uuidString, entry: Entry, imageFilename: String? = nil, needsRecognition: Bool = false, warnings: [String] = [], createdAt: Date = Date()) {
-        self.id = id; self.entry = entry; self.imageFilename = imageFilename; self.needsRecognition = needsRecognition; self.warnings = warnings; self.createdAt = createdAt
+    public var editedFields: [String]?
+    public init(id: String = UUID().uuidString, entry: Entry, imageFilename: String? = nil, needsRecognition: Bool = false, warnings: [String] = [], createdAt: Date = Date(), editedFields: [String]? = nil) {
+        self.id = id; self.entry = entry; self.imageFilename = imageFilename; self.needsRecognition = needsRecognition; self.warnings = warnings; self.createdAt = createdAt; self.editedFields = editedFields
+    }
+}
+
+public enum EntryTimeline {
+    public static func recent(_ entries: [Entry], ledgerID: String) -> [Entry] {
+        entries.filter { $0.ledgerID == ledgerID }.sorted { $0.createdAt == $1.createdAt ? $0.id < $1.id : $0.createdAt > $1.createdAt }
     }
 }
 

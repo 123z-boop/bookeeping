@@ -13,8 +13,10 @@ enum Palette {
 }
 
 struct PaperCard<Content: View>: View {
-    @ViewBuilder var content: Content
-    var body: some View { content.padding(20).frame(maxWidth: .infinity, alignment: .leading).background(Palette.card, in: RoundedRectangle(cornerRadius: 24)).overlay(RoundedRectangle(cornerRadius: 24).strokeBorder(.primary.opacity(0.045))) }
+    var inset: CGFloat
+    var content: Content
+    init(inset: CGFloat = 20, @ViewBuilder content: () -> Content) { self.inset = inset; self.content = content() }
+    var body: some View { content.padding(inset).frame(maxWidth: .infinity, alignment: .leading).background(Palette.card, in: RoundedRectangle(cornerRadius: 24)).overlay(RoundedRectangle(cornerRadius: 24).strokeBorder(.primary.opacity(0.045))).shadow(color: .black.opacity(0.035), radius: 12, x: 0, y: 5) }
 }
 
 struct SectionLabel: View {
@@ -38,7 +40,7 @@ struct EntryRow: View {
             CategoryBadge(category: category)
             VStack(alignment: .leading, spacing: 6) {
                 Text(entry.displayTitle).font(.system(size: 15, weight: .medium)).lineLimit(1)
-                Text([category.name, entry.channel, BookCalendar.format(entry.paidAt, showDate ? "MM.dd HH:mm" : "HH:mm")].filter { !$0.isEmpty }.joined(separator: " · ")).font(.system(size: 11)).foregroundStyle(.secondary).lineLimit(1)
+                Text([category.name, BookCalendar.format(entry.paidAt, showDate ? "MM.dd HH:mm" : "HH:mm")].joined(separator: " · ")).font(.system(size: 11)).foregroundStyle(.secondary).lineLimit(1)
             }
             Spacer(minLength: 4)
             Text((entry.kind == .expense ? "−" : entry.kind == .transfer ? "" : "+") + Money.text(entry.amount)).font(.system(size: 17, weight: .medium, design: .rounded)).monospacedDigit().foregroundStyle(entry.kind == .income || entry.kind == .refund ? Palette.sage : Color.primary)
@@ -54,5 +56,9 @@ struct EmptyNote: View {
 }
 
 struct PrimaryButton: ButtonStyle {
-    func makeBody(configuration: Configuration) -> some View { configuration.label.font(.system(size: 16, weight: .semibold)).frame(maxWidth: .infinity).padding(.vertical, 17).foregroundStyle(.white).background(Palette.sage.opacity(configuration.isPressed ? 0.75 : 1), in: RoundedRectangle(cornerRadius: 18)).scaleEffect(configuration.isPressed ? 0.985 : 1) }
+    func makeBody(configuration: Configuration) -> some View { configuration.label.font(.system(size: 16, weight: .semibold)).frame(maxWidth: .infinity).padding(.vertical, 16).foregroundStyle(.white).background(Palette.sage.opacity(configuration.isPressed ? 0.82 : 1), in: RoundedRectangle(cornerRadius: 18)).overlay(RoundedRectangle(cornerRadius: 18).strokeBorder(.white.opacity(0.14))).shadow(color: Palette.sage.opacity(configuration.isPressed ? 0.08 : 0.24), radius: configuration.isPressed ? 2 : 8, x: 0, y: configuration.isPressed ? 1 : 5).scaleEffect(configuration.isPressed ? 0.98 : 1).animation(.easeOut(duration: 0.16), value: configuration.isPressed) }
+}
+
+struct LiftButton: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View { configuration.label.shadow(color: Palette.sage.opacity(configuration.isPressed ? 0.02 : 0.12), radius: configuration.isPressed ? 2 : 8, x: 0, y: configuration.isPressed ? 1 : 5).scaleEffect(configuration.isPressed ? 0.97 : 1).animation(.easeOut(duration: 0.16), value: configuration.isPressed) }
 }

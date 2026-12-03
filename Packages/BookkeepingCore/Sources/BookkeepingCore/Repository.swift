@@ -25,8 +25,19 @@ private final class SQLDatabase {
         try execute("PRAGMA foreign_keys=ON")
         try execute("CREATE TABLE IF NOT EXISTS objects (kind TEXT NOT NULL, id TEXT NOT NULL, payload TEXT NOT NULL, PRIMARY KEY(kind,id))")
         try execute("CREATE TABLE IF NOT EXISTS saved_drafts (id TEXT PRIMARY KEY, entry_id TEXT NOT NULL)")
-        try execute("CREATE TABLE IF NOT EXISTS transaction_keys (key TEXT PRIMARY KEY, entry_id TEXT NOT NULL)")
-        try execute("PRAGMA user_version=1")
+        try execute("BEGIN IMMEDIATE")
+        do {
+            try execute("CREATE TABLE IF NOT EXISTS transaction_keys (key TEXT NOT NULL, entry_id TEXT NOT NULL, PRIMARY KEY(key,entry_id))")
+            let columns = try rows("PRAGMA table_info(transaction_keys)")
+            if columns.filter({ $0.count > 5 && $0[5] != "0" }).count == 1 {
+                try execute("ALTER TABLE transaction_keys RENAME TO transaction_keys_v1")
+                try execute("CREATE TABLE transaction_keys (key TEXT NOT NULL, entry_id TEXT NOT NULL, PRIMARY KEY(key,entry_id))")
+                try execute("INSERT INTO transaction_keys(key,entry_id) SELECT key,entry_id FROM transaction_keys_v1")
+                try execute("DROP TABLE transaction_keys_v1")
+            }
+            try execute("PRAGMA user_version=2")
+            try execute("COMMIT")
+        } catch { try? execute("ROLLBACK"); throw error }
     }
     deinit { sqlite3_close(handle) }
     func execute(_ sql: String, _ bindings: [String] = []) throws {
@@ -138,14 +149,19 @@ public actor BookkeepingRepository {
     public func deleteDraft(id: String) throws {
         try transaction { try database.execute("INSERT OR IGNORE INTO saved_drafts(id,entry_id) VALUES(?,'')", [id]); try remove(kind: "draft", id: id) }
     }
-    public func saveEntry(_ entry: Entry, draftID: String? = nil) throws {
+    public func duplicateEntryID(for entry: Entry) throws -> String? {
+        guard !entry.transactionID.isEmpty else { return nil }
+        let key = entry.channel + ":" + entry.transactionID + ":" + entry.kind.rawValue
+        return try database.rows("SELECT entry_id FROM transaction_keys WHERE key=? AND entry_id<>? LIMIT 1", [key, entry.id]).first?.first
+    }
+    public func saveEntry(_ entry: Entry, draftID: String? = nil, allowDuplicate: Bool = false) throws {
         guard entry.amount > 0 && entry.amount <= Money.maximum else { throw BookkeepingError.invalidAmount }
         guard try objects("ledger", as: Ledger.self).contains(where: { $0.id == entry.ledgerID && !$0.archived }) else { throw BookkeepingError.missingLedger }
         try transaction {
             if let draftID, !(try database.rows("SELECT id FROM saved_drafts WHERE id=?", [draftID])).isEmpty { throw BookkeepingError.draftAlreadySaved }
             let previous = try objects("entry", as: Entry.self).first { $0.id == entry.id }
             let key = entry.transactionID.isEmpty ? nil : entry.channel + ":" + entry.transactionID + ":" + entry.kind.rawValue
-            if let key, let row = try database.rows("SELECT entry_id FROM transaction_keys WHERE key=?", [key]).first, row[0] != entry.id { throw BookkeepingError.duplicate(row[0]) }
+            if !allowDuplicate, let duplicate = try duplicateEntryID(for: entry) { throw BookkeepingError.duplicate(duplicate) }
             if let previous, !previous.transactionID.isEmpty { try database.execute("DELETE FROM transaction_keys WHERE entry_id=?", [entry.id]) }
             if let key { try database.execute("INSERT OR REPLACE INTO transaction_keys(key,entry_id) VALUES(?,?)", [key, entry.id]) }
             try put(entry, kind: "entry", id: entry.id)

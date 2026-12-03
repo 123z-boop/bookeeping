@@ -6,7 +6,14 @@ enum AppStoragePaths {
     static var hasSharedContainer: Bool { FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: groupID) != nil }
     static var root: URL {
         let base = FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: groupID) ?? FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
-        if ProcessInfo.processInfo.arguments.contains("--uitesting") { return base.appendingPathComponent("UITesting-\(ProcessInfo.processInfo.processIdentifier)", isDirectory: true) }
+        #if DEBUG
+        if ProcessInfo.processInfo.arguments.contains("--uitesting") {
+            let argument = ProcessInfo.processInfo.arguments.first { $0.hasPrefix("--test-store=") }
+            let candidate = argument.map { String($0.dropFirst("--test-store=".count)) } ?? ""
+            let suffix = UUID(uuidString: candidate) != nil ? candidate : String(ProcessInfo.processInfo.processIdentifier)
+            return base.appendingPathComponent("UITesting-\(suffix)", isDirectory: true)
+        }
+        #endif
         return base.appendingPathComponent("Yubai", isDirectory: true)
     }
     static var images: URL { root.appendingPathComponent("DraftImages", isDirectory: true) }

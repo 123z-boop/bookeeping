@@ -16,14 +16,18 @@ struct EditorSession: Identifiable {
     @Published var editor: EditorSession?
     @Published var error: String?
     @Published var toast: String?
+    @Published var savedEntryID: String?
+    @Published var overviewRootID = UUID()
     @Published var loading = true
     @Published var revision = 0
     private var didBootstrap = false
+    private var toastTask: Task<Void, Never>?
     private var lastCurrentMonth = BookCalendar.monthKey(Date())
 
     var ledgers: [Ledger] { snapshot?.ledgers ?? [] }
     var categories: [LedgerCategory] { snapshot?.categories ?? LedgerCategory.defaults }
     var entries: [Entry] { snapshot?.entries ?? [] }
+    var recentEntries: [Entry] { EntryTimeline.recent(entries, ledgerID: selectedLedger?.id ?? "") }
     var selectedLedger: Ledger? { ledgers.first { $0.id == selectedLedgerID } ?? ledgers.first { !$0.archived } }
     var monthEntries: [Entry] {
         let ledgerID = selectedLedger?.id
@@ -45,7 +49,10 @@ struct EditorSession: Identifiable {
         #if DEBUG
         if ProcessInfo.processInfo.arguments.contains("--recognition-smoke") { await importImage(PreviewReceipt.data()) }
         if ProcessInfo.processInfo.arguments.contains("--intent-smoke") { await PreviewReceipt.openThroughIntent(model: self) }
+        if ProcessInfo.processInfo.arguments.contains("--historic-smoke") { await PreviewReceipt.openHistoric(model: self) }
+        if ProcessInfo.processInfo.arguments.contains("--missing-image-smoke") { await PreviewReceipt.missingImage(model: self) }
         #endif
+        await consumePendingDraft()
     }
     func refresh() async {
         do {
@@ -92,6 +99,19 @@ struct EditorSession: Identifiable {
         } catch { self.error = error.localizedDescription }
     }
     func edit(_ entry: Entry) { editor = .init(draft: Draft(id: "edit-" + entry.id, entry: entry), isExisting: true) }
+    func showToast(_ message: String) {
+        toastTask?.cancel(); toast = message
+        toastTask = Task { try? await Task.sleep(for: .seconds(3)); if !Task.isCancelled { toast = nil } }
+    }
+    func consumePendingDraft() async { if let id = DraftHandoff.consume() { await openDraft(id) } }
+    func openDraft(_ id: String) async {
+        guard UUID(uuidString: id) != nil, editor?.id != id else { return }
+        await refresh()
+        do {
+            guard let draft = try await Persistence.repository().draft(id: id) else { error = "这张草稿已保存或已删除。"; return }
+            editor = .init(draft: draft)
+        } catch { self.error = error.localizedDescription }
+    }
     func open(_ url: URL) async {
         guard url.scheme == "yubai" else { return }
         if url.host == "overview" {
@@ -101,11 +121,7 @@ struct EditorSession: Identifiable {
             month = Date(); tab = 0; return
         }
         guard url.host == "draft", let id = url.pathComponents.dropFirst().first, UUID(uuidString: id) != nil else { error = "记账链接无效。"; return }
-        await refresh()
-        do {
-            guard let draft = try await Persistence.repository().draft(id: id) else { error = "这张草稿已保存或已删除。"; return }
-            editor = .init(draft: draft)
-        } catch { self.error = error.localizedDescription }
+        await openDraft(id)
     }
     private func writeWidget(_ snapshot: BookkeepingSnapshot) {
         guard let ledger = snapshot.ledgers.first(where: { $0.id == snapshot.defaultLedgerID }) else { return }

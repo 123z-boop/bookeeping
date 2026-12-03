@@ -14,14 +14,16 @@ struct EntryEditor: View {
     @State private var recognizing = false
     @State private var saving = false
     @State private var finished = false
-    @State private var issue: String?
-    @State private var touched: Set<Field> = []
+    @State private var touched: Set<Field>
     @State private var originalExpanded = false
     @State private var selectedPhoto: PhotosPickerItem?
     @State private var persistTask: Task<Void, Never>?
-    @State private var confirmDelete = false
-    @State private var confirmSimilar = false
-    enum Field: Hashable { case amount, title, merchant, date, category, channel, method, note, kind, ledger }
+    @State private var notice: Notice?
+    enum Field: String, Hashable { case amount, title, merchant, date, category, note, kind, ledger }
+    enum Notice: Identifiable {
+        case error(String), duplicate, delete, discard
+        var id: String { switch self { case .error: return "error"; case .duplicate: return "duplicate"; case .delete: return "delete"; case .discard: return "discard" } }
+    }
     init(session: EditorSession) {
         self.session = session
         _entry = State(initialValue: session.draft.entry)
@@ -29,80 +31,116 @@ struct EntryEditor: View {
         _imageFilename = State(initialValue: session.draft.imageFilename)
         _warnings = State(initialValue: session.draft.warnings)
         _needsRecognition = State(initialValue: session.draft.needsRecognition)
+        _touched = State(initialValue: Set((session.draft.editedFields ?? []).compactMap(Field.init(rawValue:))))
     }
     private func binding<Value>(_ key: WritableKeyPath<Entry, Value>, _ field: Field) -> Binding<Value> {
         Binding(get: { entry[keyPath: key] }, set: { entry[keyPath: key] = $0; touched.insert(field) })
     }
+    private var draft: Draft {
+        Draft(id: session.id, entry: entry, imageFilename: imageFilename, needsRecognition: needsRecognition, warnings: warnings, createdAt: session.draft.createdAt, editedFields: touched.map(\.rawValue))
+    }
     var body: some View {
         NavigationStack {
-            Form {
-                amountSection
-                if recognizing { Section { HStack(spacing: 12) { ProgressView(); VStack(alignment: .leading, spacing: 4) { Text("正在本机识别付款截图").font(.subheadline); Text("你可以先填写用途，已修改的内容会保留。").font(.caption).foregroundStyle(.secondary) } } }.listRowBackground(Palette.card) }
-                if !warnings.isEmpty { Section { VStack(alignment: .leading, spacing: 8) { ForEach(warnings, id: \.self) { warning in Label(warning, systemImage: "info.circle").font(.caption).foregroundStyle(.secondary) } } }.listRowBackground(Palette.card) }
-                detailSection
-                paymentSection
-                noteSection
-                originalSection
-                if session.isExisting { Section { Button("删除这笔账", role: .destructive) { confirmDelete = true }.frame(maxWidth: .infinity) }.listRowBackground(Palette.card) }
-            }.scrollContentBackground(.hidden).background(Palette.paper)
+            ScrollView {
+                VStack(spacing: 14) {
+                    amountCard
+                    detailsCard
+                    if recognizing { HStack(spacing: 10) { ProgressView(); Text("正在识别，已修改的内容会保留").font(.caption).foregroundStyle(.secondary) }.frame(maxWidth: .infinity, alignment: .leading) }
+                    if !warnings.isEmpty { VStack(alignment: .leading, spacing: 5) { ForEach(warnings, id: \.self) { Label($0, systemImage: "info.circle").font(.caption).foregroundStyle(.secondary) } }.frame(maxWidth: .infinity, alignment: .leading) }
+                    sourceCard
+                }.padding(.horizontal, 20).padding(.vertical, 12)
+            }.scrollDismissesKeyboard(.interactively).background(Palette.paper)
                 .navigationTitle(session.isExisting ? "账目详情" : "确认这一笔").navigationBarTitleDisplayMode(.inline)
-                .toolbar { ToolbarItem(placement: .cancellationAction) { Button(session.isExisting ? "关闭" : "取消") { Task { await cancel() } }.disabled(saving) }; ToolbarItemGroup(placement: .keyboard) { Spacer(); Button("收起键盘") { UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil) } } }
+                .toolbar {
+                    ToolbarItem(placement: .cancellationAction) { Button("关闭") { Task { await close() } }.disabled(saving).accessibilityIdentifier("closeEditor") }
+                    ToolbarItem(placement: .topBarTrailing) {
+                        if session.isExisting { Button(role: .destructive) { notice = .delete } label: { Label("删除", systemImage: "trash") }.tint(.red).accessibilityIdentifier("deleteEntry") }
+                        else { Menu { Button("丢弃草稿", role: .destructive) { notice = .discard } } label: { Image(systemName: "ellipsis.circle") }.accessibilityLabel("草稿操作") }
+                    }
+                    ToolbarItemGroup(placement: .keyboard) { Spacer(); Button("收起键盘") { UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil) } }
+                }
                 .safeAreaInset(edge: .bottom) { saveBar }
                 .task(id: imageFilename) { if needsRecognition { await recognize() } }
                 .onChange(of: entry) { _, _ in queuePersist() }
                 .onChange(of: amount) { _, value in entry.amount = Money.parse(value) ?? 0; queuePersist() }
-                .onChange(of: selectedPhoto) { _, value in Task { do { if let data = try await value?.loadTransferable(type: Data.self) { guard data.count <= 20 * 1024 * 1024 else { throw PaymentOCR.RecognitionError.tooLarge }; AppStoragePaths.removeImage(imageFilename); imageFilename = try AppStoragePaths.writeImage(data, id: UUID().uuidString); needsRecognition = true; touched.removeAll(); queuePersist() } } catch { issue = error.localizedDescription }; selectedPhoto = nil } }
+                .onChange(of: selectedPhoto) { _, value in Task { await replacePhoto(value) } }
                 .onDisappear { persistTask?.cancel() }
-                .interactiveDismissDisabled(saving)
-                .alert("无法保存", isPresented: Binding(get: { issue != nil }, set: { if !$0 { issue = nil } })) { Button("知道了") {} } message: { Text(issue ?? "") }
-                .confirmationDialog("删除后将重新计算预算，确定删除？", isPresented: $confirmDelete, titleVisibility: .visible) { Button("删除账目", role: .destructive) { Task { if await model.perform({ try await $0.deleteEntry(id: entry.id) }) { finished = true; dismiss() } } } }
-                .confirmationDialog("发现时间、商户和金额相近的账目，请确认不是重复记录。", isPresented: $confirmSimilar, titleVisibility: .visible) { Button("确认是另一笔，继续保存") { Task { await save(allowSimilar: true) } }; Button("返回核对", role: .cancel) {} }
+                .interactiveDismissDisabled(!session.isExisting || saving)
+                .alert(item: $notice) { value in
+                    switch value {
+                    case .error(let text): return Alert(title: Text("请留意"), message: Text(text), dismissButton: .default(Text("知道了")))
+                    case .duplicate: return Alert(title: Text("可能是重复账目"), message: Text("发现交易单号相同，或时间、商户、金额相近的记录。如果确实是另一笔消费，可以继续新增。"), primaryButton: .default(Text("仍然新增")) { Task { await save(allowDuplicate: true) } }, secondaryButton: .cancel(Text("返回核对")))
+                    case .delete: return Alert(title: Text("删除这笔账？"), message: Text("删除后将同步更新支出和剩余预算。"), primaryButton: .destructive(Text("删除账目")) { Task { await deleteEntry() } }, secondaryButton: .cancel())
+                    case .discard: return Alert(title: Text("丢弃这张草稿？"), message: Text("草稿和未保存的内容将被删除。点关闭可以保留它。"), primaryButton: .destructive(Text("丢弃草稿")) { Task { await discard() } }, secondaryButton: .cancel())
+                    }
+                }
         }
     }
-    private var amountSection: some View {
-        Section {
-            Picker("收支类型", selection: binding(\.kind, .kind)) { ForEach(EntryKind.allCases, id: \.self) { kind in Text(kind.title).tag(kind) } }.pickerStyle(.segmented).padding(.bottom, 15)
-            HStack(alignment: .firstTextBaseline, spacing: 8) { Text("¥").font(.system(size: 26, weight: .light)).foregroundStyle(.secondary); TextField("0.00", text: Binding(get: { amount }, set: { amount = $0; touched.insert(.amount) })).keyboardType(.decimalPad).font(.system(size: 45, weight: .light, design: .rounded)).monospacedDigit().accessibilityIdentifier("amountInput") }.padding(.bottom, 8)
-            Text("先核对实付金额，再给这笔消费一个名字。").font(.caption).foregroundStyle(.secondary)
-        }.listRowBackground(Palette.card)
-    }
-    private var detailSection: some View {
-        Section("这一笔，花在哪里") {
-            TextField("用途名称，例如：午饭、桶装水、生活用品", text: binding(\.title, .title), axis: .vertical).lineLimit(1...3).accessibilityIdentifier("entryTitle")
-            TextField("商户名称", text: binding(\.merchant, .merchant)).accessibilityIdentifier("merchantInput")
-            Picker("分类", selection: binding(\.categoryID, .category)) { ForEach(model.categories) { category in Label(category.name, systemImage: category.symbol).tag(category.id) } }
-            Picker("账本", selection: binding(\.ledgerID, .ledger)) { ForEach(model.ledgers.filter { !$0.archived || $0.id == entry.ledgerID }) { ledger in Text(ledger.name).tag(ledger.id) } }
-            DatePicker("支付时间", selection: binding(\.paidAt, .date), displayedComponents: [.date, .hourAndMinute]).environment(\.timeZone, BookCalendar.calendar.timeZone)
-        }.listRowBackground(Palette.card)
-    }
-    private var paymentSection: some View {
-        Section("付款信息") {
-            Picker("支付渠道", selection: binding(\.channel, .channel)) { ForEach(["微信", "支付宝", "云闪付", "Apple Pay", "银行卡", "现金", "其他"], id: \.self) { Text($0).tag($0) } }
-            TextField("付款方式，例如：零钱通、银行卡尾号", text: binding(\.paymentMethod, .method))
-        }.listRowBackground(Palette.card)
-    }
-    private var noteSection: some View {
-        Section { TextField("补充商品、规格、数量或其他细节…", text: binding(\.note, .note), axis: .vertical).lineLimit(3...8).accessibilityIdentifier("entryNote") } header: { Text("备注") } footer: { Text("你补充的用途和备注会参与搜索，方便以后用模糊描述找到。") }.listRowBackground(Palette.card)
-    }
-    private var originalSection: some View {
-        Section {
-            PhotosPicker(selection: $selectedPhoto, matching: .images) { Label(imageFilename == nil ? "选择付款截图" : "更换付款截图", systemImage: "photo") }.disabled(recognizing || saving)
-            if imageFilename != nil || !entry.originalText.isEmpty {
-                DisclosureGroup("对照原始信息", isExpanded: $originalExpanded) {
-                    if let filename = imageFilename, let url = AppStoragePaths.imageURL(filename), let image = UIImage(contentsOfFile: url.path) { Image(uiImage: image).resizable().scaledToFit().clipShape(RoundedRectangle(cornerRadius: 12)).padding(.vertical, 8) }
-                    if !entry.originalText.isEmpty { Text(entry.originalText).font(.system(size: 11)).foregroundStyle(.secondary).textSelection(.enabled).padding(.vertical, 7) }
-                }
+    private var amountCard: some View {
+        PaperCard(inset: 16) {
+            VStack(alignment: .leading, spacing: 12) {
+                Picker("收支类型", selection: binding(\.kind, .kind)) { ForEach(EntryKind.allCases, id: \.self) { Text($0.title).tag($0) } }.pickerStyle(.segmented)
+                HStack(alignment: .firstTextBaseline, spacing: 8) {
+                    Text("¥").font(.title2).foregroundStyle(.secondary)
+                    TextField("0.00", text: Binding(get: { amount }, set: { amount = $0; touched.insert(.amount) })).keyboardType(.decimalPad).font(.system(size: 36, weight: .medium, design: .rounded)).monospacedDigit().accessibilityIdentifier("amountInput")
+                }.padding(.vertical, 2)
+                Divider().opacity(0.4)
+                TextField("用途，例如午饭、桶装水", text: binding(\.title, .title)).font(.system(size: 17, weight: .medium)).accessibilityIdentifier("entryTitle")
             }
-        }.listRowBackground(Palette.card)
+        }
+    }
+    private var detailsCard: some View {
+        PaperCard(inset: 16) {
+            VStack(spacing: 12) {
+                HStack(spacing: 12) {
+                    Picker("分类", selection: binding(\.categoryID, .category)) { ForEach(model.categories) { Label($0.name, systemImage: $0.symbol).tag($0.id) } }.labelsHidden().accessibilityLabel("分类")
+                    Spacer(minLength: 0)
+                    Picker("账本", selection: binding(\.ledgerID, .ledger)) { ForEach(model.ledgers.filter { !$0.archived || $0.id == entry.ledgerID }) { Text($0.name).tag($0.id) } }.labelsHidden().accessibilityLabel("账本")
+                }.font(.subheadline)
+                Divider().opacity(0.4)
+                DatePicker("时间", selection: binding(\.paidAt, .date), displayedComponents: [.date, .hourAndMinute]).font(.subheadline).environment(\.timeZone, BookCalendar.calendar.timeZone)
+                Divider().opacity(0.4)
+                TextField("备注：商品、规格、数量等细节", text: binding(\.note, .note), axis: .vertical).lineLimit(2...4).font(.subheadline).accessibilityIdentifier("entryNote")
+            }
+        }
+    }
+    private var sourceCard: some View {
+        PaperCard(inset: 16) {
+            DisclosureGroup("商户及原始信息", isExpanded: $originalExpanded) {
+                VStack(alignment: .leading, spacing: 14) {
+                    TextField("商户名称", text: binding(\.merchant, .merchant)).textFieldStyle(.roundedBorder).accessibilityIdentifier("merchantInput")
+                    PhotosPicker(selection: $selectedPhoto, matching: .images) { Label(imageFilename == nil ? "选择付款截图" : "更换付款截图", systemImage: "photo") }.disabled(recognizing || saving)
+                    if let filename = imageFilename, let url = AppStoragePaths.imageURL(filename), let image = UIImage(contentsOfFile: url.path) { Image(uiImage: image).resizable().scaledToFit().clipShape(RoundedRectangle(cornerRadius: 12)) }
+                    if !entry.originalText.isEmpty { Text(entry.originalText).font(.caption2).foregroundStyle(.secondary).textSelection(.enabled) }
+                }.padding(.top, 12)
+            }.font(.subheadline)
+        }
     }
     private var saveBar: some View {
-        VStack(spacing: 8) { Button { Task { await save() } } label: { HStack(spacing: 8) { if saving { ProgressView().tint(.white) }; Text(saving ? "正在保存…" : session.isExisting ? "保存修改" : "保存这笔账") } }.buttonStyle(PrimaryButton()).disabled(saving || recognizing || (Money.parse(amount) ?? 0) <= 0).opacity((Money.parse(amount) ?? 0) > 0 ? 1 : 0.55).accessibilityIdentifier("saveEntry"); Text("保存前不会计入支出和预算").font(.system(size: 10)).foregroundStyle(.secondary) }.padding(.horizontal, 22).padding(.top, 13).padding(.bottom, 8).background(.ultraThinMaterial)
+        VStack(spacing: 7) {
+            Button { Task { await save() } } label: { HStack(spacing: 8) { if saving { ProgressView().tint(.white) }; Text(saving ? "正在保存…" : session.isExisting ? "保存修改" : "保存这笔账") } }.buttonStyle(PrimaryButton()).disabled(saving || recognizing || (Money.parse(amount) ?? 0) <= 0).opacity((Money.parse(amount) ?? 0) > 0 ? 1 : 0.55).accessibilityIdentifier("saveEntry")
+            Text(session.isExisting ? "修改后，支出和预算会同步更新" : "关闭会保留草稿，保存后才计入收支").font(.system(size: 11)).foregroundStyle(.secondary)
+        }.padding(.horizontal, 20).padding(.top, 12).padding(.bottom, 8).background(.ultraThinMaterial)
     }
     private func queuePersist() {
         guard !session.isExisting && !finished && !saving else { return }
         persistTask?.cancel()
-        let draft = Draft(id: session.id, entry: entry, imageFilename: imageFilename, needsRecognition: needsRecognition, warnings: warnings, createdAt: session.draft.createdAt)
-        persistTask = Task { do { try await Task.sleep(for: .milliseconds(300)); guard !Task.isCancelled else { return }; try await Persistence.repository().saveDraft(draft) } catch {} }
+        let value = draft
+        persistTask = Task { do { try await Task.sleep(for: .milliseconds(300)); guard !Task.isCancelled else { return }; try await Persistence.repository().saveDraft(value) } catch {} }
+    }
+    private func replacePhoto(_ item: PhotosPickerItem?) async {
+        defer { selectedPhoto = nil }
+        do {
+            guard let data = try await item?.loadTransferable(type: Data.self) else { return }
+            guard data.count <= 20 * 1024 * 1024 else { throw PaymentOCR.RecognitionError.tooLarge }
+            let previous = imageFilename
+            let filename = try AppStoragePaths.writeImage(data, id: UUID().uuidString)
+            entry.transactionID = ""; entry.originalText = ""; entry.channel = "其他"; entry.paymentMethod = ""
+            if !touched.contains(.amount) { amount = ""; entry.amount = 0 }
+            persistTask?.cancel(); imageFilename = filename; needsRecognition = true; warnings = []
+            if !session.isExisting { try await Persistence.repository().saveDraft(draft) }
+            AppStoragePaths.removeImage(previous)
+        } catch { notice = .error(error.localizedDescription) }
     }
     private func recognize() async {
         guard let filename = imageFilename, let url = AppStoragePaths.imageURL(filename) else { return }
@@ -116,31 +154,47 @@ struct EntryEditor: View {
             if !touched.contains(.merchant) { entry.merchant = result.merchant }
             if !touched.contains(.date) { entry.paidAt = result.paidAt }
             if !touched.contains(.category) { entry.categoryID = result.categoryID }
-            if !touched.contains(.channel) { entry.channel = result.channel }
-            if !touched.contains(.method) { entry.paymentMethod = result.paymentMethod }
             if !touched.contains(.note) { entry.note = result.note }
             if !touched.contains(.kind) { entry.kind = result.kind }
+            entry.channel = result.channel; entry.paymentMethod = result.paymentMethod
             entry.originalText = result.originalText; entry.transactionID = result.transactionID; warnings = result.warnings
-        } catch { warnings = [error.localizedDescription, "你仍然可以手动填写并保存。"] }
+        } catch { guard !finished else { return }; warnings = [error.localizedDescription, "仍可手动填写并保存。"] }
         needsRecognition = false; recognizing = false; queuePersist()
     }
-    private func cancel() async {
+    private func close() async {
+        guard !saving && !finished else { return }
         finished = true; persistTask?.cancel()
         if !session.isExisting {
-            do { try await Persistence.repository().deleteDraft(id: session.id); AppStoragePaths.removeImage(imageFilename) } catch { issue = error.localizedDescription; finished = false; return }
+            entry.amount = Money.parse(amount) ?? 0
+            do { try await Persistence.repository().saveDraft(draft) }
+            catch { finished = false; notice = .error(error.localizedDescription); return }
         }
-        await model.refresh(); dismiss()
+        await model.refresh(); if !session.isExisting { model.showToast("草稿已保留，可继续编辑") }; dismiss()
     }
-    private func save(allowSimilar: Bool = false) async {
+    private func discard() async {
+        finished = true; persistTask?.cancel()
+        do { try await Persistence.repository().deleteDraft(id: session.id); AppStoragePaths.removeImage(imageFilename); await model.refresh(); dismiss() }
+        catch { finished = false; notice = .error(error.localizedDescription) }
+    }
+    private func deleteEntry() async {
+        do { try await Persistence.repository().deleteEntry(id: entry.id); finished = true; await model.refresh(); model.showToast("账目已删除，预算已更新"); dismiss() }
+        catch { notice = .error(error.localizedDescription) }
+    }
+    private func save(allowDuplicate: Bool = false) async {
         guard !saving && !finished else { return }
-        guard let value = Money.parse(amount), value > 0 else { issue = "请输入有效的实付金额。"; return }
-        entry.amount = value
-        if !session.isExisting && !allowSimilar && !entry.merchant.isEmpty && model.entries.contains(where: { $0.id != entry.id && $0.kind == entry.kind && $0.amount == value && $0.merchant == entry.merchant && abs($0.paidAt.timeIntervalSince(entry.paidAt)) < 120 }) { confirmSimilar = true; return }
-        saving = true; persistTask?.cancel()
+        guard let value = Money.parse(amount), value > 0 else { notice = .error("请输入有效的实付金额。"); return }
+        entry.amount = value; saving = true; persistTask?.cancel()
         do {
-            try await Persistence.repository().saveEntry(entry, draftID: session.isExisting ? nil : session.id)
-            finished = true; AppStoragePaths.removeImage(imageFilename); await model.refresh(); dismiss()
-        } catch { issue = error.localizedDescription }
+            let repository = try Persistence.repository()
+            let exact = try await repository.duplicateEntryID(for: entry)
+            let similar = !session.isExisting && !entry.merchant.isEmpty && model.entries.contains { $0.id != entry.id && $0.kind == entry.kind && $0.amount == value && $0.merchant == entry.merchant && abs($0.paidAt.timeIntervalSince(entry.paidAt)) < 120 }
+            if !allowDuplicate && (exact != nil || similar) { saving = false; notice = .duplicate; return }
+            try await repository.saveEntry(entry, draftID: session.isExisting ? nil : session.id, allowDuplicate: allowDuplicate)
+            finished = true; AppStoragePaths.removeImage(imageFilename); await model.refresh()
+            if !session.isExisting { model.selectedLedgerID = entry.ledgerID; model.tab = 0; model.savedEntryID = entry.id; model.overviewRootID = UUID() }
+            model.showToast(session.isExisting ? "修改已保存" : "已保存，已加入最近记录"); dismiss()
+        } catch BookkeepingError.duplicate { notice = .duplicate }
+        catch { notice = .error(error.localizedDescription) }
         saving = false
     }
 }

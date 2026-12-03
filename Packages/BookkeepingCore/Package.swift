@@ -8,6 +8,6 @@ let package = Package(
     targets: [
         .systemLibrary(name: "CSQLite", pkgConfig: "sqlite3"),
         .target(name: "BookkeepingCore", dependencies: ["CSQLite"]),
-        .testTarget(name: "BookkeepingCoreTests", dependencies: ["BookkeepingCore"])
+        .testTarget(name: "BookkeepingCoreTests", dependencies: ["BookkeepingCore", "CSQLite"])
     ]
 )
