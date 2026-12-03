@@ -19,7 +19,7 @@ struct OverviewView: View {
                             dailyCard
                             quickActions
                             if !model.drafts.isEmpty {
-                                NavigationLink(value: OverviewRoute.drafts) {
+                                Button { model.overviewPath.append(.drafts) } label: {
                                     HStack(spacing: 12) {
                                         Image(systemName: "tray").foregroundStyle(Palette.sage)
                                         VStack(alignment: .leading, spacing: 4) {
@@ -40,7 +40,7 @@ struct OverviewView: View {
                         VStack(alignment: .leading, spacing: 7) {
                             HStack {
                                 SectionLabel(title: "最近的日常", caption: "\(model.recentEntries.count) 笔记录")
-                                NavigationLink("全部", value: OverviewRoute.entries).font(.caption).accessibilityIdentifier("allEntries")
+                                Button("全部") { model.overviewPath.append(.entries) }.font(.caption).accessibilityIdentifier("allEntries")
                             }
                             Text("全部月份 · 左滑删除").font(.caption2).foregroundStyle(.secondary)
                         }.textCase(nil).padding(.bottom, 4)
@@ -105,7 +105,7 @@ struct OverviewView: View {
         HStack(spacing: 10) {
             Button { Task { await model.newEntry() } } label: { actionLabel("记一笔", "plus", prominent: true) }.accessibilityIdentifier("newEntry")
             PhotosPicker(selection: $photo, matching: .images) { actionLabel("识别截图", "viewfinder") }
-            NavigationLink { ShortcutGuideView() } label: { actionLabel("控制中心", "switch.2") }
+            Button { model.overviewPath.append(.shortcut) } label: { actionLabel("控制中心", "switch.2") }.accessibilityIdentifier("shortcutGuide")
         }.buttonStyle(LiftButton())
     }
     private func actionLabel(_ text: String, _ symbol: String, prominent: Bool = false) -> some View {

@@ -56,6 +56,7 @@ final class YubaiUITests: XCTestCase {
         enter(app, amount: "18.80", title: "Repeated draft")
         app.buttons["closeEditor"].tap()
         let drafts = app.buttons["openDrafts"]; reveal(drafts, in: app); drafts.tap()
+        XCTAssertTrue(app.navigationBars["保留的草稿"].waitForExistence(timeout: 5))
         for _ in 0..<3 {
             let row = firstDraft(app); XCTAssertTrue(row.waitForExistence(timeout: 8)); row.tap()
             XCTAssertTrue(app.textFields["amountInput"].waitForExistence(timeout: 5))
@@ -75,6 +76,7 @@ final class YubaiUITests: XCTestCase {
         let drafts = app.buttons["openDrafts"]; reveal(drafts, in: app)
         app.terminate(); app.launch()
         XCTAssertTrue(app.buttons["newEntry"].waitForExistence(timeout: 15)); reveal(drafts, in: app); drafts.tap()
+        XCTAssertTrue(app.navigationBars["保留的草稿"].waitForExistence(timeout: 5))
         let row = firstDraft(app); XCTAssertTrue(row.waitForExistence(timeout: 8)); row.tap()
         XCTAssertTrue(app.textFields["amountInput"].waitForExistence(timeout: 5))
         XCTAssertEqual(app.textFields["amountInput"].value as? String, "18.80")
@@ -120,7 +122,9 @@ final class YubaiUITests: XCTestCase {
         app.buttons["商户及原始信息"].tap(); XCTAssertTrue(app.textFields["merchantInput"].waitForExistence(timeout: 5))
         XCTAssertEqual(app.textFields["merchantInput"].value as? String, "美团")
         app.buttons["closeEditor"].tap()
-        let drafts = app.buttons["openDrafts"]; reveal(drafts, in: app); drafts.tap(); firstDraft(app).tap()
+        let drafts = app.buttons["openDrafts"]; reveal(drafts, in: app); drafts.tap()
+        XCTAssertTrue(app.navigationBars["保留的草稿"].waitForExistence(timeout: 5))
+        XCTAssertTrue(firstDraft(app).waitForExistence(timeout: 5)); firstDraft(app).tap()
         XCTAssertTrue(amount.waitForExistence(timeout: 8)); XCTAssertEqual(amount.value as? String, "9.91")
         app.buttons["closeEditor"].tap(); firstDraft(app).tap()
         XCTAssertTrue(amount.waitForExistence(timeout: 8)); XCTAssertEqual(amount.value as? String, "9.91")
@@ -134,7 +138,9 @@ final class YubaiUITests: XCTestCase {
         measure(metrics: [XCTOSSignpostMetric.scrollDecelerationMetric, XCTMemoryMetric(application: app)], options: options) {
             list.swipeUp(velocity: .fast); list.swipeUp(velocity: .fast); list.swipeDown(velocity: .fast)
         }
-        XCTAssertTrue(firstEntry(app).isHittable)
+        let visible = list.cells.allElementsBoundByIndex.first { $0.isHittable }
+        XCTAssertNotNil(visible); visible?.tap()
+        XCTAssertTrue(app.textFields["amountInput"].waitForExistence(timeout: 5))
     }
     func testOverviewSearchAndTabScreenshots() throws {
         let app = launch(["--preview-seed"])

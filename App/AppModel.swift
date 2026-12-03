@@ -8,7 +8,7 @@ struct EditorSession: Identifiable {
     var isExisting = false
     var draftID: String { draft.id }
 }
-enum OverviewRoute: Hashable { case drafts, entries }
+enum OverviewRoute: Hashable { case drafts, entries, shortcut }
 
 @MainActor final class AppModel: ObservableObject {
     @Published var snapshot: BookkeepingSnapshot?

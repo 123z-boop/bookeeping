@@ -26,7 +26,7 @@ struct RootView: View {
         TabView(selection: $model.tab) {
             NavigationStack(path: $model.overviewPath) {
                 OverviewView().navigationDestination(for: OverviewRoute.self) { route in
-                    switch route { case .drafts: DraftsView(); case .entries: EntriesListView() }
+                    switch route { case .drafts: DraftsView(); case .entries: EntriesListView(); case .shortcut: ShortcutGuideView() }
                 }
             }.tabItem { Label("总览", systemImage: "square.grid.2x2") }.tag(0)
             NavigationStack { LedgersView() }.tabItem { Label("账本", systemImage: "book.closed") }.tag(1)
