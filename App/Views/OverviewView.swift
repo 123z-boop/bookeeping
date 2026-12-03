@@ -90,14 +90,36 @@ struct EntriesListView: View {
     var body: some View {
         List {
             ForEach(model.monthEntries) { entry in Button { model.edit(entry) } label: { EntryRow(entry: entry, category: model.category(entry.categoryID), showDate: true) }.buttonStyle(.plain).listRowBackground(Palette.card).swipeActions { Button("删除", role: .destructive) { Task { _ = await model.perform { try await $0.deleteEntry(id: entry.id) } } } } }
-        }.scrollContentBackground(.hidden).background(Palette.paper).navigationTitle("本月账目").overlay { if model.monthEntries.isEmpty { EmptyNote(symbol: "tray", title: "还没有记录", message: "保存一笔账目后，它会出现在这里。") } }
+        }.scrollContentBackground(.hidden).background(Palette.paper).navigationTitle("本月账目").toolbar(.visible, for: .navigationBar).overlay { if model.monthEntries.isEmpty { EmptyNote(symbol: "tray", title: "还没有记录", message: "保存一笔账目后，它会出现在这里。") } }
     }
 }
 
 struct DraftsView: View {
     @EnvironmentObject private var model: AppModel
     var body: some View {
-        List { ForEach(model.drafts) { draft in Button { model.editor = .init(draft: draft) } label: { HStack { Image(systemName: draft.needsRecognition ? "viewfinder" : "doc.text").foregroundStyle(Palette.sage); VStack(alignment: .leading, spacing: 5) { Text(draft.entry.title.isEmpty ? "待补充的账单" : draft.entry.title).foregroundStyle(.primary); Text(BookCalendar.format(draft.createdAt)).font(.caption).foregroundStyle(.secondary) }; Spacer(); if draft.entry.amount > 0 { Text(Money.currency(draft.entry.amount)).foregroundStyle(.primary) } } }.listRowBackground(Palette.card).swipeActions { Button("丢弃", role: .destructive) { Task { if await model.perform({ try await $0.deleteDraft(id: draft.id) }) { AppStoragePaths.removeImage(draft.imageFilename) } } } } }
-            .scrollContentBackground(.hidden).background(Palette.paper).navigationTitle("未保存草稿")
+        List {
+            ForEach(model.drafts) { draft in
+                Button { model.editor = .init(draft: draft) } label: {
+                    HStack {
+                        Image(systemName: draft.needsRecognition ? "viewfinder" : "doc.text").foregroundStyle(Palette.sage)
+                        VStack(alignment: .leading, spacing: 5) {
+                            Text(draft.entry.title.isEmpty ? "待补充的账单" : draft.entry.title).foregroundStyle(.primary)
+                            Text(BookCalendar.format(draft.createdAt)).font(.caption).foregroundStyle(.secondary)
+                        }
+                        Spacer()
+                        if draft.entry.amount > 0 { Text(Money.currency(draft.entry.amount)).foregroundStyle(.primary) }
+                    }
+                }
+                .listRowBackground(Palette.card)
+                .swipeActions {
+                    Button("丢弃", role: .destructive) {
+                        Task {
+                            if await model.perform({ try await $0.deleteDraft(id: draft.id) }) { AppStoragePaths.removeImage(draft.imageFilename) }
+                        }
+                    }
+                }
+            }
+        }
+        .scrollContentBackground(.hidden).background(Palette.paper).navigationTitle("未保存草稿").toolbar(.visible, for: .navigationBar)
     }
 }

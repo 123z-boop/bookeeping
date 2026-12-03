@@ -17,16 +17,17 @@ struct EditorSession: Identifiable {
     @Published var error: String?
     @Published var toast: String?
     @Published var loading = true
+    @Published var revision = 0
     private var didBootstrap = false
 
     var ledgers: [Ledger] { snapshot?.ledgers ?? [] }
-    var categories: [Category] { snapshot?.categories ?? Category.defaults }
+    var categories: [LedgerCategory] { snapshot?.categories ?? LedgerCategory.defaults }
     var entries: [Entry] { snapshot?.entries ?? [] }
     var selectedLedger: Ledger? { ledgers.first { $0.id == selectedLedgerID } ?? ledgers.first { !$0.archived } }
     var monthEntries: [Entry] { entries.filter { $0.ledgerID == selectedLedger?.id && BookCalendar.monthKey($0.paidAt) == BookCalendar.monthKey(month) } }
     var summary: BudgetSummary { summary(for: selectedLedger, at: month) }
     var drafts: [Draft] { snapshot?.drafts ?? [] }
-    func category(_ id: String) -> Category { categories.first { $0.id == id } ?? Category.defaults.last! }
+    func category(_ id: String) -> LedgerCategory { categories.first { $0.id == id } ?? LedgerCategory.defaults.last! }
     func summary(for ledger: Ledger?, at date: Date = Date()) -> BudgetSummary {
         let override = snapshot?.budgets.first { $0.ledgerID == ledger?.id && $0.month == BookCalendar.monthKey(date) }?.amount
         return .init(ledgerID: ledger?.id ?? "", budget: override ?? ledger?.monthlyBudget, entries: entries, date: date)
@@ -44,6 +45,7 @@ struct EditorSession: Identifiable {
             let repository = try Persistence.repository()
             let current = try await repository.snapshot()
             snapshot = current
+            revision += 1
             if !current.ledgers.contains(where: { $0.id == selectedLedgerID }) { selectedLedgerID = current.defaultLedgerID }
             writeWidget(current)
         } catch { self.error = error.localizedDescription }

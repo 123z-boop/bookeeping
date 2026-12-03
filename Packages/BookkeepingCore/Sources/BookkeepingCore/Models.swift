@@ -7,7 +7,7 @@ public enum EntryKind: String, Codable, CaseIterable, Sendable {
     }
 }
 
-public struct Category: Identifiable, Codable, Hashable, Sendable {
+public struct LedgerCategory: Identifiable, Codable, Hashable, Sendable {
     public var id: String
     public var name: String
     public var symbol: String
@@ -15,7 +15,7 @@ public struct Category: Identifiable, Codable, Hashable, Sendable {
     public init(id: String = UUID().uuidString, name: String, symbol: String = "square.grid.2x2", tint: String = "sage") {
         self.id = id; self.name = name; self.symbol = symbol; self.tint = tint
     }
-    public static let defaults: [Category] = [
+    public static let defaults: [LedgerCategory] = [
         .init(id: "breakfast", name: "早饭", symbol: "sunrise", tint: "amber"),
         .init(id: "lunch", name: "午饭", symbol: "sun.max", tint: "amber"),
         .init(id: "dinner", name: "晚饭", symbol: "moon", tint: "amber"),
@@ -87,7 +87,7 @@ public struct MonthBudget: Codable, Sendable {
 public struct BookkeepingSnapshot: Sendable {
     public var ledgers: [Ledger]
     public var entries: [Entry]
-    public var categories: [Category]
+    public var categories: [LedgerCategory]
     public var drafts: [Draft]
     public var budgets: [MonthBudget]
     public var defaultLedgerID: String

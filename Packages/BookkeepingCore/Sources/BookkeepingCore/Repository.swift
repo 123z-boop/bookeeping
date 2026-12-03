@@ -61,7 +61,7 @@ public struct BackupFile: Codable, Sendable {
     public var version: Int
     public var exportedAt: Date
     public var ledgers: [Ledger]
-    public var categories: [Category]
+    public var categories: [LedgerCategory]
     public var entries: [Entry]
     public var budgets: [MonthBudget]
     public var defaultLedgerID: String
@@ -81,7 +81,7 @@ public actor BookkeepingRepository {
             try database.execute("INSERT OR REPLACE INTO objects(kind,id,payload) VALUES('setting','defaultLedger',?)", [ledger.id])
         }
         if try database.rows("SELECT id FROM objects WHERE kind='category' LIMIT 1").isEmpty {
-            for category in Category.defaults {
+            for category in LedgerCategory.defaults {
                 try database.execute("INSERT INTO objects(kind,id,payload) VALUES('category',?,?)", [category.id, String(decoding: try JSONEncoder().encode(category), as: UTF8.self)])
             }
         }
@@ -100,7 +100,7 @@ public actor BookkeepingRepository {
         catch { try? database.execute("ROLLBACK"); throw error }
     }
     public func snapshot() throws -> BookkeepingSnapshot {
-        .init(ledgers: try objects("ledger", as: Ledger.self), entries: try objects("entry", as: Entry.self).sorted { $0.paidAt > $1.paidAt }, categories: try objects("category", as: Category.self), drafts: try objects("draft", as: Draft.self).sorted { $0.createdAt > $1.createdAt }, budgets: try objects("budget", as: MonthBudget.self), defaultLedgerID: try defaultLedgerID())
+        .init(ledgers: try objects("ledger", as: Ledger.self), entries: try objects("entry", as: Entry.self).sorted { $0.paidAt > $1.paidAt }, categories: try objects("category", as: LedgerCategory.self), drafts: try objects("draft", as: Draft.self).sorted { $0.createdAt > $1.createdAt }, budgets: try objects("budget", as: MonthBudget.self), defaultLedgerID: try defaultLedgerID())
     }
     public func defaultLedgerID() throws -> String {
         let setting = try database.rows("SELECT payload FROM objects WHERE kind='setting' AND id='defaultLedger'")
@@ -119,7 +119,7 @@ public actor BookkeepingRepository {
         }
         try put(ledger, kind: "ledger", id: ledger.id)
     }
-    public func saveCategory(_ category: Category) throws {
+    public func saveCategory(_ category: LedgerCategory) throws {
         guard !category.name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
         try put(category, kind: "category", id: category.id)
     }

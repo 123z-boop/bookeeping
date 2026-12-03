@@ -71,7 +71,7 @@ struct SettingsView: View {
 struct CategoriesView: View {
     @EnvironmentObject private var model: AppModel
     @State private var adding = false
-    @State private var editing: Category?
+    @State private var editing: LedgerCategory?
     var body: some View {
         List { ForEach(model.categories) { category in Button { editing = category } label: { HStack(spacing: 13) { CategoryBadge(category: category, size: 36); Text(category.name).foregroundStyle(.primary); Spacer(); Image(systemName: "chevron.right").font(.caption).foregroundStyle(.secondary) } }.listRowBackground(Palette.card) } }
             .scrollContentBackground(.hidden).background(Palette.paper).navigationTitle("记账分类")
@@ -84,7 +84,7 @@ struct CategoriesView: View {
 struct CategoryEditor: View {
     @EnvironmentObject private var model: AppModel
     @Environment(\.dismiss) private var dismiss
-    var category: Category?
+    var category: LedgerCategory?
     @State private var name = ""
     @State private var symbol = "tag"
     @State private var tint = "sage"
@@ -94,7 +94,7 @@ struct CategoryEditor: View {
             Section("图标") { LazyVGrid(columns: Array(repeating: GridItem(.flexible()), count: 4)) { ForEach(["tag", "fork.knife", "cup.and.saucer", "bag", "tram", "heart", "pawprint", "gift", "dumbbell", "book", "airplane", "sparkles"], id: \.self) { item in Button { symbol = item } label: { Image(systemName: item).frame(maxWidth: .infinity).padding(14).background(symbol == item ? Palette.sage.opacity(0.15) : Color.clear, in: RoundedRectangle(cornerRadius: 12)) }.buttonStyle(.plain) } } }
             Section("颜色") { HStack { ForEach(["sage", "amber", "rose", "blue", "lavender"], id: \.self) { item in Button { tint = item } label: { Circle().fill(Palette.tint(item)).frame(width: 34, height: 34).overlay { if tint == item { Image(systemName: "checkmark").font(.caption.bold()).foregroundStyle(.white) } }.frame(maxWidth: .infinity) }.buttonStyle(.plain) } } }
         }.scrollContentBackground(.hidden).background(Palette.paper).navigationTitle(category == nil ? "新建分类" : "编辑分类").navigationBarTitleDisplayMode(.inline)
-            .toolbar { ToolbarItem(placement: .cancellationAction) { Button("取消") { dismiss() } }; ToolbarItem(placement: .confirmationAction) { Button("保存") { Task { let value = Category(id: category?.id ?? UUID().uuidString, name: name.trimmingCharacters(in: .whitespacesAndNewlines), symbol: symbol, tint: tint); if await model.perform({ try await $0.saveCategory(value) }) { dismiss() } } }.disabled(name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty) } }
+            .toolbar { ToolbarItem(placement: .cancellationAction) { Button("取消") { dismiss() } }; ToolbarItem(placement: .confirmationAction) { Button("保存") { Task { let value = LedgerCategory(id: category?.id ?? UUID().uuidString, name: name.trimmingCharacters(in: .whitespacesAndNewlines), symbol: symbol, tint: tint); if await model.perform({ try await $0.saveCategory(value) }) { dismiss() } } }.disabled(name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty) } }
             .onAppear { if let category { name = category.name; symbol = category.symbol; tint = category.tint } }
         }.presentationDetents([.medium, .large])
     }
@@ -114,6 +114,6 @@ struct ShortcutGuideView: View {
             PaperCard { VStack(alignment: .leading, spacing: 13) { Image(systemName: "viewfinder").font(.system(size: 34, weight: .light)).foregroundStyle(Palette.sage); Text("付款之后，轻点一下。").font(.title3.weight(.semibold)); Text("停留在完整的付款详情页，点击控制中心的记账按钮。余白会提取信息，你补充商品细节，再保存。").font(.subheadline).foregroundStyle(.secondary).lineSpacing(5) } }
             ForEach(Array(steps.enumerated()), id: \.offset) { index, step in HStack(alignment: .top, spacing: 14) { Text(String(index + 1)).font(.system(size: 13, weight: .semibold, design: .rounded)).foregroundStyle(Palette.sage).frame(width: 30, height: 30).background(Palette.sage.opacity(0.1), in: Circle()); VStack(alignment: .leading, spacing: 8) { Text(step.0).font(.subheadline.weight(.semibold)); Text(step.1).font(.subheadline).foregroundStyle(.secondary).lineSpacing(4) } } }
             PaperCard { VStack(alignment: .leading, spacing: 10) { Label("首次使用", systemImage: "info.circle").font(.subheadline.weight(.medium)); Text("先打开一次余白完成初始化。首次运行快捷指令时，请允许系统询问的必要操作。建议先用一张历史付款详情测试，不需要专门消费。").font(.caption).foregroundStyle(.secondary).lineSpacing(4); Text("如果截到了控制中心，可把等待时间调整为 1.5–2 秒。也可以在首页选择「识别截图」导入已有图片。").font(.caption).foregroundStyle(.secondary).lineSpacing(4) } }
-        }.padding(22) }.background(Palette.paper).navigationTitle("控制中心记账").navigationBarTitleDisplayMode(.inline)
+        }.padding(22) }.background(Palette.paper).navigationTitle("控制中心记账").navigationBarTitleDisplayMode(.inline).toolbar(.visible, for: .navigationBar)
     }
 }

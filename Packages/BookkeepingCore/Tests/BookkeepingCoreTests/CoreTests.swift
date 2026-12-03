@@ -29,10 +29,11 @@ final class CoreTests: XCTestCase {
     func testSemanticLocalSearchAndMonthFilters() {
         let now = BookCalendar.date("2026-12-03 13:00:00")!
         let entries = [Entry(ledgerID: "a", amount: 2000, paidAt: BookCalendar.date("2026-11-26 17:00:00")!, title: "桶装水", merchant: "某副食店", categoryID: "daily"), Entry(ledgerID: "a", amount: 991, paidAt: now, title: "食堂套餐", merchant: "美团", categoryID: "breakfast")]
-        XCTAssertEqual(LocalSearch.search("买水", entries: entries, categories: Category.defaults, now: now).count, 1)
-        XCTAssertEqual(LocalSearch.search("上个月二十块左右", entries: entries, categories: Category.defaults, now: now).first?.entry.title, "桶装水")
-        XCTAssertEqual(LocalSearch.search("最近外卖", entries: entries, categories: Category.defaults, now: now).first?.entry.title, "食堂套餐")
-        XCTAssertTrue(LocalSearch.search("上个月吃饭", entries: entries, categories: Category.defaults, now: now).isEmpty)
+        XCTAssertEqual(LocalSearch.search("买水", entries: entries, categories: LedgerCategory.defaults, now: now).count, 1)
+        XCTAssertEqual(LocalSearch.search("上个月二十块左右", entries: entries, categories: LedgerCategory.defaults, now: now).first?.entry.title, "桶装水")
+        XCTAssertEqual(LocalSearch.search("最近外卖", entries: entries, categories: LedgerCategory.defaults, now: now).first?.entry.title, "食堂套餐")
+        XCTAssertTrue(LocalSearch.search("上个月吃饭", entries: entries, categories: LedgerCategory.defaults, now: now).isEmpty)
+        XCTAssertEqual(LocalSearch.search("二十五块以下", entries: entries, categories: LedgerCategory.defaults, now: now).count, 2)
     }
     func testDraftDoesNotCountUntilSavedAndCannotSaveTwice() async throws {
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
@@ -62,7 +63,7 @@ final class CoreTests: XCTestCase {
     }
     func testTenThousandEntrySearch() {
         let entries = (0..<10_000).map { Entry(ledgerID: "a", amount: Int64($0 + 1), title: $0 % 100 == 0 ? "桶装水" : "日常购物") }
-        let start = Date(); let results = LocalSearch.search("买水", entries: entries, categories: Category.defaults)
+        let start = Date(); let results = LocalSearch.search("买水", entries: entries, categories: LedgerCategory.defaults)
         XCTAssertEqual(results.count, 100); XCTAssertLessThan(Date().timeIntervalSince(start), 2.0)
     }
 }

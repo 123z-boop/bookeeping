@@ -9,7 +9,7 @@ struct SearchView: View {
     @State private var channelFilter = ""
     @State private var results: [SearchResult] = []
     @State private var searching = false
-    private var searchKey: String { query + "|" + String(allLedgers) + "|" + categoryFilter + "|" + channelFilter + "|" + String(model.entries.count) + "|" + String(model.entries.first?.amount ?? 0) + "|" + (model.entries.first?.title ?? "") }
+    private var searchKey: String { query + "|" + String(allLedgers) + "|" + categoryFilter + "|" + channelFilter + "|" + String(model.revision) + "|" + model.selectedLedgerID }
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 18) {

@@ -9,7 +9,7 @@ public struct SearchResult: Identifiable, Sendable {
 }
 
 public enum LocalSearch {
-    public static func search(_ query: String, entries: [Entry], categories: [Category], now: Date = Date()) -> [SearchResult] {
+    public static func search(_ query: String, entries: [Entry], categories: [LedgerCategory], now: Date = Date()) -> [SearchResult] {
         let clean = query.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
         if clean.isEmpty { return entries.sorted { $0.paidAt > $1.paidAt }.map { .init(entry: $0, reasons: [], score: 0) } }
         let calendar = BookCalendar.calendar
@@ -27,8 +27,12 @@ public enum LocalSearch {
         ]
         for (word, interval) in dateFilters where remaining.contains(word) { (start, end) = interval(); timeReason = word; remaining = remaining.replacingOccurrences(of: word, with: " "); break }
         var minimum: Int64?, maximum: Int64?, amountReason: String?
-        let chinese = ["一百": "100", "二十": "20", "三十": "30", "四十": "40", "五十": "50", "六十": "60", "七十": "70", "八十": "80", "九十": "90", "十": "10", "两": "2"]
-        for (word, value) in chinese.sorted(by: { $0.key.count > $1.key.count }) { remaining = remaining.replacingOccurrences(of: word + "块", with: value + "块").replacingOccurrences(of: word + "元", with: value + "元") }
+        if let chineseRegex = try? NSRegularExpression(pattern: "[零〇一二两三四五六七八九十百千]+(?=[块元])") {
+            let found = chineseRegex.matches(in: remaining, range: NSRange(remaining.startIndex..., in: remaining))
+            for match in found.reversed() {
+                if let range = Range(match.range, in: remaining), let value = chineseNumber(String(remaining[range])) { remaining.replaceSubrange(range, with: String(value)) }
+            }
+        }
         let amountPattern = #"(\d+(?:\.\d{1,2})?)\s*(元|块)(左右|附近|以内|以下|以上)?"#
         if let regex = try? NSRegularExpression(pattern: amountPattern), let match = regex.firstMatch(in: remaining, range: NSRange(remaining.startIndex..., in: remaining)), let fullRange = Range(match.range, in: remaining), let numberRange = Range(match.range(at: 1), in: remaining), let cents = Money.parse(String(remaining[numberRange])) {
             let text = String(remaining[fullRange]); amountReason = text
@@ -78,5 +82,16 @@ public enum LocalSearch {
             if let timeReason { reasons.append(timeReason) }; if let amountReason { reasons.append(amountReason) }
             return .init(entry: entry, reasons: reasons, score: score)
         }.sorted { $0.score == $1.score ? $0.entry.paidAt > $1.entry.paidAt : $0.score > $1.score }
+    }
+    private static func chineseNumber(_ text: String) -> Int? {
+        let digits: [Character: Int] = ["零": 0, "〇": 0, "一": 1, "二": 2, "两": 2, "三": 3, "四": 4, "五": 5, "六": 6, "七": 7, "八": 8, "九": 9]
+        let units: [Character: Int] = ["十": 10, "百": 100, "千": 1000]
+        var total = 0; var current = 0
+        for character in text {
+            if let value = digits[character] { current = value }
+            else if let unit = units[character] { total += max(1, current) * unit; current = 0 }
+            else { return nil }
+        }
+        return total + current
     }
 }

@@ -24,14 +24,14 @@ struct SectionLabel: View {
 }
 
 struct CategoryBadge: View {
-    var category: Category
+    var category: LedgerCategory
     var size: CGFloat = 44
     var body: some View { Image(systemName: category.symbol).font(.system(size: size * 0.42, weight: .medium)).foregroundStyle(Palette.tint(category.tint)).frame(width: size, height: size).background(Palette.tint(category.tint).opacity(0.1), in: RoundedRectangle(cornerRadius: size * 0.32)) }
 }
 
 struct EntryRow: View {
     var entry: Entry
-    var category: Category
+    var category: LedgerCategory
     var showDate = false
     var body: some View {
         HStack(spacing: 13) {
