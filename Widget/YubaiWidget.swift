@@ -42,7 +42,7 @@ private struct BudgetWidgetView: View {
             Spacer(minLength: 0)
             if family == .systemMedium, let title = entry.snapshot.latestTitle { HStack { Text("最近 · " + title).lineLimit(1); Spacer(); Text(entry.snapshot.latestAmount.map(Money.currency) ?? "") }.font(.system(size: 9)).foregroundStyle(.secondary) }
             else { Text(entry.snapshot.budget == nil ? "打开余白，开始记录" : "更新 " + BookCalendar.format(entry.snapshot.updatedAt, "HH:mm")).font(.system(size: 8)).foregroundStyle(.secondary) }
-        }.padding(16).widgetURL(URL(string: "yubai://overview"))
+        }.padding(16).widgetURL(URL(string: "yubai://overview?ledger=\(entry.snapshot.ledgerID)"))
             .containerBackground(colorScheme == .dark ? Color(red: 0.1, green: 0.13, blue: 0.11) : Color(red: 0.97, green: 0.96, blue: 0.93), for: .widget)
     }
 }

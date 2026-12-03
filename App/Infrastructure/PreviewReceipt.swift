@@ -1,7 +1,18 @@
 #if DEBUG
 import UIKit
+import AppIntents
+import UniformTypeIdentifiers
 
 enum PreviewReceipt {
+    @MainActor static func openThroughIntent(model: AppModel) async {
+        do {
+            var intent = PreparePaymentDraftIntent()
+            intent.image = IntentFile(data: data(), filename: "synthetic-receipt.png", type: .png)
+            let result = try await intent.perform()
+            if let url = result.value { await model.open(url) }
+            else { model.error = "快捷指令未返回草稿链接。" }
+        } catch { model.error = error.localizedDescription }
+    }
     static func data() -> Data {
         let renderer = UIGraphicsImageRenderer(size: CGSize(width: 1200, height: 2200))
         return renderer.pngData { context in

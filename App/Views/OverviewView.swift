@@ -63,13 +63,18 @@ struct OverviewView: View {
         }.foregroundStyle(.white).padding(25).background(Color(red: 0.16, green: 0.23, blue: 0.19), in: RoundedRectangle(cornerRadius: 28))
     }
     private var progress: CGFloat { guard let budget = model.summary.budget, budget > 0 else { return 0 }; return CGFloat(min(1, max(0, Double(model.summary.spent) / Double(budget)))) }
+    private var isCurrentMonth: Bool { BookCalendar.monthKey(model.month) == BookCalendar.monthKey(Date()) }
+    private var daysInMonth: Int { BookCalendar.calendar.range(of: .day, in: .month, for: model.month)!.count }
+    private var dailyTitle: String { isCurrentMonth ? "日均还可花" : "日均净支出" }
+    private var dailyAmount: String { isCurrentMonth ? (model.summary.dailyAvailable.map(Money.currency) ?? "—") : Money.currency(model.summary.spent / Int64(daysInMonth)) }
+    private var dailyCaption: String { isCurrentMonth ? "含今天，还剩 \(model.summary.daysRemaining) 天" : "按该月全部 \(daysInMonth) 天计算" }
     private var dailyCard: some View {
         PaperCard {
             HStack(alignment: .top, spacing: 20) {
                 VStack(alignment: .leading, spacing: 10) { Label("剩余额度", systemImage: "circle.dotted").font(.system(size: 11)).foregroundStyle(.secondary); Text(model.summary.remaining.map(Money.currency) ?? "待设置").font(.system(size: 25, weight: .medium, design: .rounded)).minimumScaleFactor(0.6).lineLimit(1); Text((model.summary.remaining ?? 0) < 0 ? "本月已超出预算" : "给未来留一点空间").font(.system(size: 10)).foregroundStyle((model.summary.remaining ?? 0) < 0 ? .red : .secondary) }
                 Spacer(minLength: 0)
                 Rectangle().fill(.primary.opacity(0.07)).frame(width: 1, height: 74)
-                VStack(alignment: .leading, spacing: 10) { Label("日均还可花", systemImage: "sun.horizon").font(.system(size: 11)).foregroundStyle(.secondary); Text(model.summary.dailyAvailable.map(Money.currency) ?? "—").font(.system(size: 25, weight: .medium, design: .rounded)).foregroundStyle(Palette.sage).minimumScaleFactor(0.6).lineLimit(1); Text("含今天，还剩 \(model.summary.daysRemaining) 天").font(.system(size: 10)).foregroundStyle(.secondary) }
+                VStack(alignment: .leading, spacing: 10) { Label(dailyTitle, systemImage: "sun.horizon").font(.system(size: 11)).foregroundStyle(.secondary); Text(dailyAmount).font(.system(size: 25, weight: .medium, design: .rounded)).foregroundStyle(Palette.sage).minimumScaleFactor(0.6).lineLimit(1); Text(dailyCaption).font(.system(size: 10)).foregroundStyle(.secondary) }
             }
         }
     }

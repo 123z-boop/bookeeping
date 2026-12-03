@@ -28,6 +28,8 @@ targets:
         CFBundleDisplayName: 余白记账
         CFBundleShortVersionString: '1.0.0'
         CFBundleVersion: '1'
+        CFBundleDevelopmentRegion: zh-Hans
+        CFBundleLocalizations: [zh-Hans]
         UILaunchScreen: {}
         UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]
         CFBundleURLTypes:
@@ -58,6 +60,9 @@ targets:
       path: Config/Widget-Info.plist
       properties:
         CFBundleDisplayName: 余白预算
+        CFBundleShortVersionString: '1.0.0'
+        CFBundleVersion: '1'
+        CFBundleDevelopmentRegion: zh-Hans
         NSExtension:
           NSExtensionPointIdentifier: com.apple.widgetkit-extension
     entitlements:

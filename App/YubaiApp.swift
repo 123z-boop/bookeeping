@@ -13,6 +13,8 @@ import SwiftUI
                 .onChange(of: scenePhase) { _, phase in if phase == .active { Task { await model.refresh() } } }
                 .sheet(item: $model.editor, onDismiss: { Task { await model.refresh() } }) { session in EntryEditor(session: session).environmentObject(model) }
                 .alert("请留意", isPresented: Binding(get: { model.error != nil }, set: { if !$0 { model.error = nil } })) { Button("知道了") { model.error = nil } } message: { Text(model.error ?? "") }
+                .tint(Palette.sage)
+                .environment(\.locale, Locale(identifier: "zh_CN"))
         }
     }
 }

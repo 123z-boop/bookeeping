@@ -19,6 +19,7 @@ struct EditorSession: Identifiable {
     @Published var loading = true
     @Published var revision = 0
     private var didBootstrap = false
+    private var lastCurrentMonth = BookCalendar.monthKey(Date())
 
     var ledgers: [Ledger] { snapshot?.ledgers ?? [] }
     var categories: [LedgerCategory] { snapshot?.categories ?? LedgerCategory.defaults }
@@ -30,7 +31,8 @@ struct EditorSession: Identifiable {
     func category(_ id: String) -> LedgerCategory { categories.first { $0.id == id } ?? LedgerCategory.defaults.last! }
     func summary(for ledger: Ledger?, at date: Date = Date()) -> BudgetSummary {
         let override = snapshot?.budgets.first { $0.ledgerID == ledger?.id && $0.month == BookCalendar.monthKey(date) }?.amount
-        return .init(ledgerID: ledger?.id ?? "", budget: override ?? ledger?.monthlyBudget, entries: entries, date: date)
+        let effectiveDate = BookCalendar.monthKey(date) == BookCalendar.monthKey(Date()) ? Date() : date
+        return .init(ledgerID: ledger?.id ?? "", budget: override ?? ledger?.monthlyBudget, entries: entries, date: effectiveDate)
     }
     func bootstrap() async {
         guard !didBootstrap else { return }; didBootstrap = true
@@ -38,12 +40,18 @@ struct EditorSession: Identifiable {
         if ProcessInfo.processInfo.arguments.contains("--preview-seed"), entries.isEmpty { await seedPreview(); await refresh() }
         #if DEBUG
         if ProcessInfo.processInfo.arguments.contains("--recognition-smoke") { await importImage(PreviewReceipt.data()) }
+        if ProcessInfo.processInfo.arguments.contains("--intent-smoke") { await PreviewReceipt.openThroughIntent(model: self) }
         #endif
     }
     func refresh() async {
         do {
             let repository = try Persistence.repository()
             let current = try await repository.snapshot()
+            let newMonth = BookCalendar.monthKey(Date())
+            if newMonth != lastCurrentMonth {
+                if BookCalendar.monthKey(month) == lastCurrentMonth { month = Date() }
+                lastCurrentMonth = newMonth
+            }
             snapshot = current
             revision += 1
             if !current.ledgers.contains(where: { $0.id == selectedLedgerID }) { selectedLedgerID = current.defaultLedgerID }
@@ -82,7 +90,12 @@ struct EditorSession: Identifiable {
     func edit(_ entry: Entry) { editor = .init(draft: Draft(id: "edit-" + entry.id, entry: entry), isExisting: true) }
     func open(_ url: URL) async {
         guard url.scheme == "yubai" else { return }
-        if url.host == "overview" { tab = 0; return }
+        if url.host == "overview" {
+            await refresh()
+            let requested = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems?.first(where: { $0.name == "ledger" })?.value
+            selectedLedgerID = ledgers.first(where: { $0.id == requested && !$0.archived })?.id ?? snapshot?.defaultLedgerID ?? selectedLedgerID
+            month = Date(); tab = 0; return
+        }
         guard url.host == "draft", let id = url.pathComponents.dropFirst().first, UUID(uuidString: id) != nil else { error = "记账链接无效。"; return }
         await refresh()
         do {

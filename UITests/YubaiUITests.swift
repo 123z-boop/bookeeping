@@ -20,7 +20,7 @@ final class YubaiUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["Lunch test"].waitForExistence(timeout: 5))
     }
     func testRealVisionReceiptRecognition() throws {
-        let app = XCUIApplication(); app.launchArguments = ["--uitesting", "--recognition-smoke"]; app.launch()
+        let app = XCUIApplication(); app.launchArguments = ["--uitesting", "--intent-smoke"]; app.launch()
         let amount = app.textFields["amountInput"]
         XCTAssertTrue(amount.waitForExistence(timeout: 20))
         let expectation = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value == %@", "9.91"), object: amount)
@@ -29,7 +29,7 @@ final class YubaiUITests: XCTestCase {
         attach("03-截图自动预填", app)
         app.buttons["取消"].tap()
         XCTAssertTrue(app.buttons["newEntry"].waitForExistence(timeout: 5))
-        XCTAssertTrue(app.staticTexts["0.00"].firstMatch.exists)
+        XCTAssertTrue(app.staticTexts["0.00"].firstMatch.waitForExistence(timeout: 5))
     }
     func testOverviewSearchAndTabScreenshots() throws {
         let app = XCUIApplication(); app.launchArguments = ["--uitesting", "--preview-seed"]; app.launch()

@@ -27,7 +27,7 @@ public struct PaymentRecognition: Sendable {
 public enum PaymentParser {
     private static let labels = ["当前状态", "交易状态", "支付时间", "付款时间", "交易时间", "商品说明", "商品", "商户全称", "收款方全称", "收单机构", "支付方式", "付款方式", "交易单号", "商户单号", "订单金额", "支付奖励", "账单分类", "账单管理", "更多", "计入收支"]
     public static func parse(lines: [RecognizedLine], capturedAt: Date = Date()) -> PaymentRecognition {
-        let sorted = lines.sorted { abs($0.y - $1.y) > 0.008 ? $0.y > $1.y : $0.x < $1.x }
+        let sorted = lines.sorted { $0.y == $1.y ? $0.x < $1.x : $0.y > $1.y }
         var grouped: [[RecognizedLine]] = []
         for line in sorted {
             if let index = grouped.lastIndex(where: { abs(($0.first?.y ?? 0) - line.y) < max(0.008, min($0.first?.height ?? 0.02, line.height) * 0.55) }) { grouped[index].append(line) }
