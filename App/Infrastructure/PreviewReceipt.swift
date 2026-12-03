@@ -5,6 +5,21 @@ import UniformTypeIdentifiers
 import BookkeepingCore
 
 enum PreviewReceipt {
+    @MainActor static func checkDefaultWidget(model: AppModel) async {
+        let ledger = Ledger(name: "Widget switch test", monthlyBudget: 990000)
+        guard await model.perform({ repository in
+            try await repository.saveLedger(ledger)
+            try await repository.saveEntry(Entry(ledgerID: ledger.id, amount: 1200, title: "Widget synthetic expense"))
+        }) else { return }
+        guard await model.perform({ try await $0.setDefaultLedger(ledger.id) }) else { return }
+        do {
+            let value = try JSONDecoder().decode(WidgetSnapshot.self, from: Data(contentsOf: AppStoragePaths.widget))
+            guard value.ledgerID == ledger.id && value.spent == 1200 && value.remaining == 988800 else {
+                model.error = "默认账本或预算未同步到小组件数据。"; return
+            }
+            model.showToast("小组件默认账本已更新")
+        } catch { model.error = error.localizedDescription }
+    }
     @MainActor static func seedStress(model: AppModel) async {
         if await model.perform({ repository in
             let ledger = try await repository.defaultLedgerID(), now = Date()

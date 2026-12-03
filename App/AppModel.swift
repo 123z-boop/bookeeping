@@ -64,6 +64,7 @@ enum OverviewRoute: Hashable { case drafts, entries, shortcut }
         if ProcessInfo.processInfo.arguments.contains("--intent-smoke") { await PreviewReceipt.openThroughIntent(model: self) }
         if ProcessInfo.processInfo.arguments.contains("--historic-smoke") { await PreviewReceipt.openHistoric(model: self) }
         if ProcessInfo.processInfo.arguments.contains("--missing-image-smoke") { await PreviewReceipt.missingImage(model: self) }
+        if ProcessInfo.processInfo.arguments.contains("--widget-default-smoke") { await PreviewReceipt.checkDefaultWidget(model: self) }
         #endif
         await consumePendingDraft()
     }
@@ -86,7 +87,7 @@ enum OverviewRoute: Hashable { case drafts, entries, shortcut }
             let current = try await repository.snapshot()
             let newMonth = BookCalendar.monthKey(Date()), day = BookCalendar.format(Date(), "yyyy-MM-dd")
             let previous = snapshot
-            let dataChanged = previous?.entries != current.entries || previous?.ledgers != current.ledgers || previous?.categories != current.categories || previous?.budgets != current.budgets
+            let dataChanged = previous?.entries != current.entries || previous?.ledgers != current.ledgers || previous?.categories != current.categories || previous?.budgets != current.budgets || previous?.defaultLedgerID != current.defaultLedgerID
             if newMonth != lastCurrentMonth {
                 if BookCalendar.monthKey(month) == lastCurrentMonth { month = Date() }
                 lastCurrentMonth = newMonth

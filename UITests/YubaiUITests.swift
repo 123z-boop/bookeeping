@@ -5,6 +5,11 @@ final class YubaiUITests: XCTestCase {
     private func launch(_ extra: [String] = [], store: String = UUID().uuidString) -> XCUIApplication {
         let app = XCUIApplication(); app.launchArguments = ["--uitesting", "--test-store=" + store] + extra; app.launch(); return app
     }
+    func testDefaultLedgerChangeUpdatesWidgetData() throws {
+        let app = launch(["--widget-default-smoke"])
+        XCTAssertTrue(app.staticTexts["小组件默认账本已更新"].waitForExistence(timeout: 20))
+        XCTAssertFalse(app.alerts.firstMatch.exists)
+    }
     private func reveal(_ element: XCUIElement, in app: XCUIApplication) {
         for _ in 0..<5 { if element.exists && element.isHittable { return }; app.swipeUp() }
         XCTAssertTrue(element.exists && element.isHittable)
