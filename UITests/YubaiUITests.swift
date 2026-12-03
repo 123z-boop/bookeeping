@@ -42,6 +42,8 @@ final class YubaiUITests: XCTestCase {
         app.tabBars.buttons["统计"].tap(); attach("06-统计", app)
     }
     private func attach(_ name: String, _ app: XCUIApplication) {
+        // Let the native tab/sheet transition finish before recording a preview.
+        Thread.sleep(forTimeInterval: 0.6)
         let attachment = XCTAttachment(screenshot: app.screenshot()); attachment.name = name; attachment.lifetime = .keepAlways; add(attachment)
     }
 }
