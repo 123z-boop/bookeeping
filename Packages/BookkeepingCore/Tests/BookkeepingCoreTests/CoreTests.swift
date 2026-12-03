@@ -46,7 +46,7 @@ final class CoreTests: XCTestCase {
     }
     func testLargeLedgerProjectionAndCachedReads() async throws {
         let now = BookCalendar.date("2026-12-03 12:00:00")!
-        let entries = (0..<10000).map { Entry(ledgerID: "a", amount: 100, paidAt: now, categoryID: "daily") }
+        let entries = (0..<10000).map { _ in Entry(ledgerID: "a", amount: 100, paidAt: now, categoryID: "daily") }
         let snapshot = BookkeepingSnapshot(ledgers: [Ledger(id: "a", name: "Test", monthlyBudget: 2_000_000)], entries: entries, categories: LedgerCategory.defaults, drafts: [], budgets: [], defaultLedgerID: "a")
         let start = Date(), result = LedgerPresentation(snapshot: snapshot, ledgerID: "a", month: now, now: now)
         XCTAssertEqual(result.summary.spent, 1_000_000); XCTAssertEqual(result.categoryTotals.first?.amount, 1_000_000)
