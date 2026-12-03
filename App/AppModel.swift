@@ -1,0 +1,107 @@
+import SwiftUI
+import WidgetKit
+import BookkeepingCore
+
+struct EditorSession: Identifiable {
+    var draft: Draft
+    var isExisting: Bool = false
+    var id: String { draft.id }
+}
+
+@MainActor final class AppModel: ObservableObject {
+    @Published var snapshot: BookkeepingSnapshot?
+    @Published var selectedLedgerID = ""
+    @Published var month = Date()
+    @Published var tab = 0
+    @Published var editor: EditorSession?
+    @Published var error: String?
+    @Published var toast: String?
+    @Published var loading = true
+    private var didBootstrap = false
+
+    var ledgers: [Ledger] { snapshot?.ledgers ?? [] }
+    var categories: [Category] { snapshot?.categories ?? Category.defaults }
+    var entries: [Entry] { snapshot?.entries ?? [] }
+    var selectedLedger: Ledger? { ledgers.first { $0.id == selectedLedgerID } ?? ledgers.first { !$0.archived } }
+    var monthEntries: [Entry] { entries.filter { $0.ledgerID == selectedLedger?.id && BookCalendar.monthKey($0.paidAt) == BookCalendar.monthKey(month) } }
+    var summary: BudgetSummary { summary(for: selectedLedger, at: month) }
+    var drafts: [Draft] { snapshot?.drafts ?? [] }
+    func category(_ id: String) -> Category { categories.first { $0.id == id } ?? Category.defaults.last! }
+    func summary(for ledger: Ledger?, at date: Date = Date()) -> BudgetSummary {
+        let override = snapshot?.budgets.first { $0.ledgerID == ledger?.id && $0.month == BookCalendar.monthKey(date) }?.amount
+        return .init(ledgerID: ledger?.id ?? "", budget: override ?? ledger?.monthlyBudget, entries: entries, date: date)
+    }
+    func bootstrap() async {
+        guard !didBootstrap else { return }; didBootstrap = true
+        await refresh()
+        if ProcessInfo.processInfo.arguments.contains("--preview-seed"), entries.isEmpty { await seedPreview(); await refresh() }
+        #if DEBUG
+        if ProcessInfo.processInfo.arguments.contains("--recognition-smoke") { await importImage(PreviewReceipt.data()) }
+        #endif
+    }
+    func refresh() async {
+        do {
+            let repository = try Persistence.repository()
+            let current = try await repository.snapshot()
+            snapshot = current
+            if !current.ledgers.contains(where: { $0.id == selectedLedgerID }) { selectedLedgerID = current.defaultLedgerID }
+            writeWidget(current)
+        } catch { self.error = error.localizedDescription }
+        loading = false
+    }
+    func perform(_ action: (BookkeepingRepository) async throws -> Void) async -> Bool {
+        do { try await action(Persistence.repository()); await refresh(); return true }
+        catch { self.error = error.localizedDescription; return false }
+    }
+    func newEntry() async {
+        do {
+            let id = UUID().uuidString
+            let ledger: String
+            if let selected = selectedLedger?.id { ledger = selected }
+            else { ledger = try await Persistence.repository().defaultLedgerID() }
+            let draft = Draft(id: id, entry: Entry(ledgerID: ledger, amount: 0, sourceDraftID: id))
+            try await Persistence.repository().saveDraft(draft)
+            editor = .init(draft: draft)
+            await refresh()
+        } catch { self.error = error.localizedDescription }
+    }
+    func importImage(_ data: Data) async {
+        do {
+            guard data.count <= 20 * 1024 * 1024 else { throw PaymentOCR.RecognitionError.tooLarge }
+            let repository = try Persistence.repository()
+            let id = UUID().uuidString
+            let filename = try AppStoragePaths.writeImage(data, id: id)
+            let entry = Entry(ledgerID: try await repository.defaultLedgerID(), amount: 0, sourceDraftID: id)
+            let draft = Draft(id: id, entry: entry, imageFilename: filename, needsRecognition: true)
+            try await repository.saveDraft(draft)
+            editor = .init(draft: draft); await refresh()
+        } catch { self.error = error.localizedDescription }
+    }
+    func edit(_ entry: Entry) { editor = .init(draft: Draft(id: "edit-" + entry.id, entry: entry), isExisting: true) }
+    func open(_ url: URL) async {
+        guard url.scheme == "yubai" else { return }
+        if url.host == "overview" { tab = 0; return }
+        guard url.host == "draft", let id = url.pathComponents.dropFirst().first, UUID(uuidString: id) != nil else { error = "记账链接无效。"; return }
+        await refresh()
+        do {
+            guard let draft = try await Persistence.repository().draft(id: id) else { error = "这张草稿已保存或已删除。"; return }
+            editor = .init(draft: draft)
+        } catch { self.error = error.localizedDescription }
+    }
+    private func writeWidget(_ snapshot: BookkeepingSnapshot) {
+        guard let ledger = snapshot.ledgers.first(where: { $0.id == snapshot.defaultLedgerID }) else { return }
+        let budget = summary(for: ledger)
+        let latest = snapshot.entries.first { $0.ledgerID == ledger.id }
+        let value = WidgetSnapshot(ledgerName: ledger.name, ledgerID: ledger.id, budget: budget.budget, recurringBudget: ledger.monthlyBudget, spent: budget.spent, remaining: budget.remaining, latestTitle: latest?.displayTitle, latestAmount: latest?.amount, month: BookCalendar.monthKey(Date()))
+        do { try JSONEncoder().encode(value).write(to: AppStoragePaths.widget, options: .atomic); WidgetCenter.shared.reloadTimelines(ofKind: "YubaiBudget") } catch { /* The main ledger remains the source of truth. */ }
+    }
+    private func seedPreview() async {
+        _ = await perform { repository in
+            let id = try await repository.defaultLedgerID()
+            try await repository.saveBudget(ledgerID: id, month: BookCalendar.monthKey(Date()), amount: 300000, recurring: true)
+            let now = Date()
+            let items: [(Int64, String, String, String, String)] = [(2800, "午间的家常饭", "小巷食堂", "lunch", "微信"), (1800, "一杯拿铁", "街角咖啡", "snacks", "支付宝"), (2000, "桶装水", "生活便利店", "daily", "微信"), (600, "地铁通勤", "城市轨道交通", "transport", "云闪付")]
+            for (index, item) in items.enumerated() { try await repository.saveEntry(Entry(ledgerID: id, amount: item.0, paidAt: now.addingTimeInterval(-Double(index) * 3600), title: item.1, merchant: item.2, categoryID: item.3, channel: item.4)) }
+        }
+    }
+}

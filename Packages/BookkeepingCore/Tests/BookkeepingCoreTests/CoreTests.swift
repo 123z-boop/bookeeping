@@ -1,0 +1,68 @@
+import XCTest
+@testable import BookkeepingCore
+
+final class CoreTests: XCTestCase {
+    func rows(_ strings: [String]) -> [RecognizedLine] {
+        strings.enumerated().map { .init(text: $0.element, x: 0.1, y: 0.95 - Double($0.offset) * 0.04, height: $0.element.hasPrefix("-") && $0.element.count < 10 ? 0.045 : 0.02) }
+    }
+    func testWechatReceipt() {
+        let result = PaymentParser.parse(lines: rows(["账单", "宁波某副食店", "-20.00", "当前状态 支付成功", "支付时间 2026年10月26日 17:13:05", "商品 桶装水", "商户全称 宁波某副食店", "收单机构 某支付机构", "支付方式 零钱通", "交易单号 450000000000001", "商户单号 TEST001"]))
+        XCTAssertEqual(result.amount, 2000); XCTAssertEqual(result.channel, "微信"); XCTAssertEqual(result.title, "桶装水"); XCTAssertEqual(result.categoryID, "daily"); XCTAssertEqual(BookCalendar.format(result.paidAt, "yyyy-MM-dd HH:mm:ss"), "2026-10-26 17:13:05")
+    }
+    func testAlipayUsesActualAmountInsteadOfOrderOrDiscount() {
+        let result = PaymentParser.parse(lines: rows(["账单详情", "美团", "-9.91", "交易成功", "订单金额 9.92", "网商银行福利金抵扣 -0.01", "支付时间 2026-12-03 10:40:40", "付款方式 网商银行储蓄卡(0000)", "商品说明 某食尚餐厅（示例店）-美团App-200000000000000000", "支付奖励", "收款方全称 某平台公司", "更多"]))
+        XCTAssertEqual(result.amount, 991); XCTAssertEqual(result.channel, "支付宝"); XCTAssertEqual(result.merchant, "美团"); XCTAssertTrue(result.title.contains("食尚餐厅")); XCTAssertEqual(result.categoryID, "breakfast"); XCTAssertTrue(result.note.contains("9.92"))
+    }
+    func testSplitColumnsAndFailedPayment() {
+        let result = PaymentParser.parse(lines: [.init(text: "支付金额", x: 0.1, y: 0.8), .init(text: "¥28.50", x: 0.5, y: 0.8), .init(text: "支付失败", y: 0.7)])
+        XCTAssertEqual(result.amount, 2850); XCTAssertTrue(result.warnings.contains { $0.contains("未成功") }); XCTAssertTrue(result.warnings.contains { $0.contains("时间") })
+    }
+    func testMoneyAndEndOfMonthBudget() {
+        XCTAssertEqual(Money.parse("9.91"), 991); XCTAssertEqual(Money.parse("1,234.56"), 123456); XCTAssertNil(Money.parse("9.999")); XCTAssertNil(Money.parse("-20")); XCTAssertEqual(Money.text(991), "9.91")
+        let date = BookCalendar.date("2026-12-31 23:30:00")!
+        let entries = [Entry(ledgerID: "a", amount: 9000, paidAt: date), Entry(ledgerID: "a", kind: .refund, amount: 1000, paidAt: date), Entry(ledgerID: "b", amount: 99999, paidAt: date), Entry(ledgerID: "a", kind: .income, amount: 20000, paidAt: date)]
+        let budget = BudgetSummary(ledgerID: "a", budget: 10000, entries: entries, date: date)
+        XCTAssertEqual(budget.spent, 8000); XCTAssertEqual(budget.dailyAvailable, 2000); XCTAssertEqual(budget.daysRemaining, 1)
+        XCTAssertEqual(BudgetSummary(ledgerID: "a", budget: 100, entries: entries, date: date).dailyAvailable, 0)
+        XCTAssertNil(BudgetSummary(ledgerID: "a", budget: nil, entries: [], date: date).dailyAvailable)
+    }
+    func testSemanticLocalSearchAndMonthFilters() {
+        let now = BookCalendar.date("2026-12-03 13:00:00")!
+        let entries = [Entry(ledgerID: "a", amount: 2000, paidAt: BookCalendar.date("2026-11-26 17:00:00")!, title: "桶装水", merchant: "某副食店", categoryID: "daily"), Entry(ledgerID: "a", amount: 991, paidAt: now, title: "食堂套餐", merchant: "美团", categoryID: "breakfast")]
+        XCTAssertEqual(LocalSearch.search("买水", entries: entries, categories: Category.defaults, now: now).count, 1)
+        XCTAssertEqual(LocalSearch.search("上个月二十块左右", entries: entries, categories: Category.defaults, now: now).first?.entry.title, "桶装水")
+        XCTAssertEqual(LocalSearch.search("最近外卖", entries: entries, categories: Category.defaults, now: now).first?.entry.title, "食堂套餐")
+        XCTAssertTrue(LocalSearch.search("上个月吃饭", entries: entries, categories: Category.defaults, now: now).isEmpty)
+    }
+    func testDraftDoesNotCountUntilSavedAndCannotSaveTwice() async throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let repository = try BookkeepingRepository(url: directory.appendingPathComponent("test.sqlite"))
+        let id = try await repository.defaultLedgerID()
+        let draft = Draft(entry: Entry(ledgerID: id, amount: 2000))
+        try await repository.saveDraft(draft)
+        let before = try await repository.snapshot(); XCTAssertEqual(before.entries.count, 0); XCTAssertEqual(before.drafts.count, 1)
+        try await repository.saveEntry(draft.entry, draftID: draft.id)
+        let after = try await repository.snapshot(); XCTAssertEqual(after.entries.count, 1); XCTAssertEqual(after.drafts.count, 0)
+        do { try await repository.saveEntry(draft.entry, draftID: draft.id); XCTFail("Duplicate save succeeded") } catch {}
+        let csv = try await repository.exportCSV(); XCTAssertTrue(csv.contains("20.00"))
+        let backup = try await repository.exportBackup(); try await repository.deleteEntry(id: draft.entry.id); try await repository.restoreBackup(backup)
+        let restored = try await repository.snapshot(); XCTAssertEqual(restored.entries.count, 1)
+        do { try await repository.restoreBackup(Data("{}".utf8)); XCTFail("Invalid backup accepted") } catch {}
+        let unchanged = try await repository.snapshot(); XCTAssertEqual(unchanged.entries.count, 1)
+    }
+    func testTransactionDuplicateAndCSVFormulaEscape() async throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let repository = try BookkeepingRepository(url: directory.appendingPathComponent("test.sqlite"))
+        let ledger = try await repository.defaultLedgerID()
+        try await repository.saveEntry(Entry(ledgerID: ledger, amount: 100, title: "=danger", channel: "微信", transactionID: "ORDER1"))
+        do { try await repository.saveEntry(Entry(ledgerID: ledger, amount: 100, channel: "微信", transactionID: "ORDER1")); XCTFail("Duplicate accepted") } catch {}
+        let csv = try await repository.exportCSV(); XCTAssertTrue(csv.contains("'=danger"))
+    }
+    func testTenThousandEntrySearch() {
+        let entries = (0..<10_000).map { Entry(ledgerID: "a", amount: Int64($0 + 1), title: $0 % 100 == 0 ? "桶装水" : "日常购物") }
+        let start = Date(); let results = LocalSearch.search("买水", entries: entries, categories: Category.defaults)
+        XCTAssertEqual(results.count, 100); XCTAssertLessThan(Date().timeIntervalSince(start), 2.0)
+    }
+}

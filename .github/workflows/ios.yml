@@ -1,0 +1,63 @@
+name: Build iOS IPA
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: ios-main
+  cancel-in-progress: true
+jobs:
+  build:
+    runs-on: macos-15
+    timeout-minutes: 40
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_16.4.app/Contents/Developer
+    steps:
+      - uses: actions/checkout@v4
+      - name: Prepare workspace
+        run: mkdir -p delivery .cache temp
+      - name: Core unit tests
+        run: |
+          set -o pipefail
+          swift test --package-path Packages/BookkeepingCore --scratch-path .cache/core 2>&1 | tee delivery/core-tests.log
+      - name: Prepare Xcode project
+        run: |
+          brew list xcodegen >/dev/null 2>&1 || brew install xcodegen
+          swift scripts/generate-icon.swift
+          xcodegen generate
+      - name: iPhone simulator UI and OCR tests
+        run: |
+          set -o pipefail
+          DEVICE_ID=$(xcrun simctl list devices available -j | python3 -c 'import sys,json; data=json.load(sys.stdin); choices=[(runtime,d) for runtime,devices in data["devices"].items() if "iOS-18" in runtime for d in devices if d["name"]=="iPhone 16 Pro Max"]; print(choices[0][1]["udid"] if choices else "")')
+          test -n "$DEVICE_ID"
+          xcodebuild test -project Yubai.xcodeproj -scheme Yubai -destination "platform=iOS Simulator,id=$DEVICE_ID" -derivedDataPath .cache/simulator -resultBundlePath delivery/UITests.xcresult CODE_SIGNING_ALLOWED=NO 2>&1 | tee delivery/simulator-tests.log
+      - name: Export interface previews
+        if: always()
+        run: |
+          if [ -d delivery/UITests.xcresult ]; then
+            xcrun xcresulttool export attachments --path delivery/UITests.xcresult --output-path delivery/previews || true
+          fi
+      - name: Build unsigned iPhone IPA
+        run: bash scripts/build-ipa.sh
+      - name: Upload IPA and instructions
+        uses: actions/upload-artifact@v4
+        with:
+          name: Yubai-iPhone-IPA
+          retention-days: 30
+          path: |
+            delivery/*.ipa
+            delivery/*.json
+            delivery/*.entitlements
+            delivery/*.md
+            delivery/SHA256.txt
+      - name: Upload validation reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: Yubai-validation
+          retention-days: 14
+          path: |
+            delivery/*.log
+            delivery/previews/

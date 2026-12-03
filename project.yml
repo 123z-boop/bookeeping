@@ -1,0 +1,89 @@
+name: Yubai
+options:
+  bundleIdPrefix: com.zboop.yubai
+  deploymentTarget:
+    iOS: '18.0'
+  createIntermediateGroups: true
+settings:
+  base:
+    SWIFT_VERSION: '5.0'
+    DEVELOPMENT_TEAM: ''
+    CODE_SIGNING_ALLOWED: NO
+    MARKETING_VERSION: '1.0.0'
+    CURRENT_PROJECT_VERSION: '1'
+    TARGETED_DEVICE_FAMILY: '1'
+    ENABLE_USER_SCRIPT_SANDBOXING: YES
+packages:
+  BookkeepingCore:
+    path: Packages/BookkeepingCore
+targets:
+  Yubai:
+    type: application
+    platform: iOS
+    sources:
+      - App
+    info:
+      path: Config/App-Info.plist
+      properties:
+        CFBundleDisplayName: 余白记账
+        CFBundleShortVersionString: '1.0.0'
+        CFBundleVersion: '1'
+        UILaunchScreen: {}
+        UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]
+        CFBundleURLTypes:
+          - CFBundleURLName: com.zboop.yubai.draft
+            CFBundleURLSchemes: [yubai]
+        UIApplicationSceneManifest:
+          UIApplicationSupportsMultipleScenes: false
+        NSPhotoLibraryUsageDescription: 仅在你主动选择付款截图时读取所选图片，用于本机识别账单。
+        ITSAppUsesNonExemptEncryption: false
+    entitlements:
+      path: Config/App.entitlements
+      properties:
+        com.apple.security.application-groups: [group.com.zboop.yubai]
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.zboop.yubai
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        INFOPLIST_KEY_LSApplicationCategoryType: public.app-category.finance
+    dependencies:
+      - package: BookkeepingCore
+      - target: YubaiWidget
+        embed: true
+  YubaiWidget:
+    type: app-extension
+    platform: iOS
+    sources: [Widget]
+    info:
+      path: Config/Widget-Info.plist
+      properties:
+        CFBundleDisplayName: 余白预算
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.widgetkit-extension
+    entitlements:
+      path: Config/Widget.entitlements
+      properties:
+        com.apple.security.application-groups: [group.com.zboop.yubai]
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.zboop.yubai.widget
+        SKIP_INSTALL: YES
+        APPLICATION_EXTENSION_API_ONLY: YES
+    dependencies:
+      - package: BookkeepingCore
+  YubaiUITests:
+    type: bundle.ui-testing
+    platform: iOS
+    sources: [UITests]
+    dependencies:
+      - target: Yubai
+schemes:
+  Yubai:
+    build:
+      targets:
+        Yubai: all
+        YubaiWidget: all
+    test:
+      targets: [YubaiUITests]
+    archive:
+      config: Release
