@@ -149,7 +149,8 @@ public struct BudgetSummary: Sendable {
     public let dailyAvailable: Int64?
     public let daysRemaining: Int
     public init(ledgerID: String, budget: Int64?, entries: [Entry], date: Date) {
-        let monthly = entries.filter { $0.ledgerID == ledgerID && BookCalendar.monthKey($0.paidAt) == BookCalendar.monthKey(date) }
+        let start = BookCalendar.monthStart(date), end = BookCalendar.monthEnd(date)
+        let monthly = entries.filter { $0.ledgerID == ledgerID && $0.paidAt >= start && $0.paidAt < end }
         let totalSpent = monthly.reduce(Int64(0)) { total, entry in total + (entry.kind == .expense ? entry.amount : entry.kind == .refund ? -entry.amount : 0) }
         spent = totalSpent
         income = monthly.filter { $0.kind == .income }.reduce(0) { $0 + $1.amount }

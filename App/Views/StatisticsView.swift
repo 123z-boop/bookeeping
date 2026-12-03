@@ -5,8 +5,18 @@ import BookkeepingCore
 struct StatisticsView: View {
     @EnvironmentObject private var model: AppModel
     private var expenses: [Entry] { model.monthEntries.filter { $0.kind == .expense } }
-    private var totals: [(category: LedgerCategory, amount: Int64)] { model.categories.map { category in (category, expenses.filter { $0.categoryID == category.id }.reduce(Int64(0)) { $0 + $1.amount }) }.filter { $0.1 > 0 }.sorted { $0.1 > $1.1 } }
-    private var daily: [(day: Int, amount: Double)] { let count = BookCalendar.calendar.range(of: .day, in: .month, for: model.month)!.count; return (1...count).map { day in (day, Double(expenses.filter { BookCalendar.calendar.component(.day, from: $0.paidAt) == day }.reduce(Int64(0)) { $0 + $1.amount }) / 100) } }
+    private var totals: [(category: LedgerCategory, amount: Int64)] {
+        var amounts: [String: Int64] = [:]
+        for entry in expenses { amounts[entry.categoryID, default: 0] += entry.amount }
+        return model.categories.map { ($0, amounts[$0.id] ?? 0) }.filter { $0.1 > 0 }.sorted { $0.1 > $1.1 }
+    }
+    private var daily: [(day: Int, amount: Double)] {
+        let calendar = BookCalendar.calendar
+        let count = calendar.range(of: .day, in: .month, for: model.month)!.count
+        var amounts: [Int: Int64] = [:]
+        for entry in expenses { amounts[calendar.component(.day, from: entry.paidAt), default: 0] += entry.amount }
+        return (1...count).map { ($0, Double(amounts[$0] ?? 0) / 100) }
+    }
     var body: some View {
         ScrollView { VStack(alignment: .leading, spacing: 22) {
             HStack { Text(model.selectedLedger?.name ?? "日常生活"); Spacer(); Text(BookCalendar.format(model.month, "yyyy年M月")) }.font(.caption).foregroundStyle(.secondary)

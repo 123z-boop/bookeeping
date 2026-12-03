@@ -25,7 +25,11 @@ struct EditorSession: Identifiable {
     var categories: [LedgerCategory] { snapshot?.categories ?? LedgerCategory.defaults }
     var entries: [Entry] { snapshot?.entries ?? [] }
     var selectedLedger: Ledger? { ledgers.first { $0.id == selectedLedgerID } ?? ledgers.first { !$0.archived } }
-    var monthEntries: [Entry] { entries.filter { $0.ledgerID == selectedLedger?.id && BookCalendar.monthKey($0.paidAt) == BookCalendar.monthKey(month) } }
+    var monthEntries: [Entry] {
+        let ledgerID = selectedLedger?.id
+        let start = BookCalendar.monthStart(month), end = BookCalendar.monthEnd(month)
+        return entries.filter { $0.ledgerID == ledgerID && $0.paidAt >= start && $0.paidAt < end }
+    }
     var summary: BudgetSummary { summary(for: selectedLedger, at: month) }
     var drafts: [Draft] { snapshot?.drafts ?? [] }
     func category(_ id: String) -> LedgerCategory { categories.first { $0.id == id } ?? LedgerCategory.defaults.last! }

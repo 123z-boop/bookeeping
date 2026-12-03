@@ -66,4 +66,15 @@ final class CoreTests: XCTestCase {
         let start = Date(); let results = LocalSearch.search("买水", entries: entries, categories: LedgerCategory.defaults)
         XCTAssertEqual(results.count, 100); XCTAssertLessThan(Date().timeIntervalSince(start), 2.0)
     }
+    func testTenThousandEntryBudgetAndMonthBoundary() {
+        let date = BookCalendar.date("2026-12-03 12:00:00")!
+        var entries = (0..<10_000).map { _ in Entry(ledgerID: "a", amount: 100, paidAt: date) }
+        entries.append(Entry(ledgerID: "a", amount: 9999, paidAt: BookCalendar.date("2026-11-30 23:59:59")!))
+        entries.append(Entry(ledgerID: "a", amount: 9999, paidAt: BookCalendar.date("2027-01-01 00:00:00")!))
+        let start = Date()
+        let summary = BudgetSummary(ledgerID: "a", budget: 2_000_000, entries: entries, date: date)
+        XCTAssertEqual(summary.spent, 1_000_000)
+        XCTAssertEqual(summary.remaining, 1_000_000)
+        XCTAssertLessThan(Date().timeIntervalSince(start), 0.3)
+    }
 }
