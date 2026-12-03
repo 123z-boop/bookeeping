@@ -7,7 +7,8 @@ final class YubaiUITests: XCTestCase {
     }
     func testDefaultLedgerChangeUpdatesWidgetData() throws {
         let app = launch(["--widget-default-smoke"])
-        XCTAssertTrue(app.staticTexts["小组件默认账本已更新"].waitForExistence(timeout: 20))
+        XCTAssertTrue(app.navigationBars["全部账目"].waitForExistence(timeout: 20))
+        XCTAssertTrue(app.staticTexts["Widget synthetic expense"].waitForExistence(timeout: 8))
         XCTAssertFalse(app.alerts.firstMatch.exists)
     }
     private func reveal(_ element: XCUIElement, in app: XCUIApplication) {

@@ -17,7 +17,8 @@ enum PreviewReceipt {
             guard value.ledgerID == ledger.id && value.spent == 1200 && value.remaining == 988800 else {
                 model.error = "默认账本或预算未同步到小组件数据。"; return
             }
-            model.showToast("小组件默认账本已更新")
+            model.selectedLedgerID = ledger.id
+            model.overviewPath = [.entries]
         } catch { model.error = error.localizedDescription }
     }
     @MainActor static func seedStress(model: AppModel) async {
