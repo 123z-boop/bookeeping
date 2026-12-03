@@ -178,10 +178,7 @@ enum OverviewRoute: Hashable { case drafts, entries }
         await openDraft(id)
     }
     private func writeWidget(_ snapshot: BookkeepingSnapshot) async {
-        guard let ledger = snapshot.ledgers.first(where: { $0.id == snapshot.defaultLedgerID }), let budget = presentation.currentSummaries[ledger.id] else { return }
-        let latest = snapshot.entries.first { $0.ledgerID == ledger.id }
-        let value = WidgetSnapshot(ledgerName: ledger.name, ledgerID: ledger.id, budget: budget.budget, recurringBudget: ledger.monthlyBudget, spent: budget.spent, remaining: budget.remaining, latestTitle: latest?.displayTitle, latestAmount: latest?.amount, month: BookCalendar.monthKey(Date()))
-        await WidgetPublisher.shared.publish(value)
+        await WidgetPublisher.shared.publish(snapshot)
     }
     private func seedPreview() async {
         _ = await perform { repository in
@@ -197,7 +194,13 @@ enum OverviewRoute: Hashable { case drafts, entries }
 private actor WidgetPublisher {
     static let shared = WidgetPublisher()
     private var previous: WidgetSnapshot?
-    func publish(_ value: WidgetSnapshot) {
+    func publish(_ snapshot: BookkeepingSnapshot) {
+        guard let ledger = snapshot.ledgers.first(where: { $0.id == snapshot.defaultLedgerID }) else { return }
+        let now = Date(), month = BookCalendar.monthKey(now)
+        let amount = snapshot.budgets.first { $0.ledgerID == ledger.id && $0.month == month }?.amount ?? ledger.monthlyBudget
+        let budget = BudgetSummary(ledgerID: ledger.id, budget: amount, entries: snapshot.entries, date: now)
+        let latest = snapshot.entries.first { $0.ledgerID == ledger.id }
+        let value = WidgetSnapshot(ledgerName: ledger.name, ledgerID: ledger.id, budget: budget.budget, recurringBudget: ledger.monthlyBudget, spent: budget.spent, remaining: budget.remaining, latestTitle: latest?.displayTitle, latestAmount: latest?.amount, month: month)
         var comparable = value
         if let previous { comparable.updatedAt = previous.updatedAt; if comparable == previous { return } }
         do {
