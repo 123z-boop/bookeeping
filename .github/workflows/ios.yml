@@ -6,7 +6,7 @@ on:
 permissions:
   contents: read
 concurrency:
-  group: ios-main
+  group: ios-delivery-main
   cancel-in-progress: true
 jobs:
   build:
@@ -28,17 +28,24 @@ jobs:
           swift scripts/generate-icon.swift
           xcodegen generate
       - name: iPhone simulator UI and OCR tests
+        timeout-minutes: 15
         run: |
           set -o pipefail
           DEVICE_ID=$(xcrun simctl list devices available -j | python3 -c 'import sys,json; data=json.load(sys.stdin); choices=[(runtime,d) for runtime,devices in data["devices"].items() if "iOS-18" in runtime for d in devices if d["name"]=="iPhone 16 Pro Max"]; print(choices[0][1]["udid"] if choices else "")')
           test -n "$DEVICE_ID"
           xcodebuild test -project Yubai.xcodeproj -scheme Yubai -destination "platform=iOS Simulator,id=$DEVICE_ID" -derivedDataPath .cache/simulator -resultBundlePath delivery/UITests.xcresult CODE_SIGNING_ALLOWED=NO 2>&1 | tee delivery/simulator-tests.log
       - name: Export interface previews
-        if: always()
+        if: ${{ always() && !cancelled() }}
+        timeout-minutes: 2
         run: |
-          if [ -d delivery/UITests.xcresult ]; then
-            xcrun xcresulttool export attachments --path delivery/UITests.xcresult --output-path delivery/previews || true
-          fi
+          python3 - <<'PY'
+          import pathlib, subprocess
+          if pathlib.Path('delivery/UITests.xcresult').is_dir():
+              try:
+                  subprocess.run(['xcrun', 'xcresulttool', 'export', 'attachments', '--path', 'delivery/UITests.xcresult', '--output-path', 'delivery/previews'], timeout=60, check=False)
+              except subprocess.TimeoutExpired:
+                  print('Preview export timed out; build logs are retained.')
+          PY
       - name: Build unsigned iPhone IPA
         run: bash scripts/build-ipa.sh
       - name: Upload IPA and instructions
