@@ -81,7 +81,7 @@ struct DraftRetentionSettingsView: View {
     private var valid: Bool { days.map { (1...365).contains($0) } ?? false }
     var body: some View {
         Form {
-            Section("未确认的草稿保留多久") {
+            Section {
                 Picker("保留期限", selection: $selection) {
                     Text("3 天（默认）").tag(3)
                     Text("7 天").tag(7)
@@ -91,7 +91,7 @@ struct DraftRetentionSettingsView: View {
                 if selection == -1 {
                     HStack { Text("保留天数"); TextField("1–365", text: $customDays).keyboardType(.numberPad).multilineTextAlignment(.trailing).accessibilityIdentifier("draftRetentionDaysInput"); Text("天").foregroundStyle(.secondary) }
                 }
-            } footer: {
+            } header: { Text("未确认的草稿保留多久") } footer: {
                 Text("从草稿创建时间开始计算，每天按 24 小时计算。保存后立即按新期限清理已有草稿及其截图；已保存账目不受影响。正在编辑的草稿会暂时保留。")
             }
             Section {
