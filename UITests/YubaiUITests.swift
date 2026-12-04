@@ -42,7 +42,8 @@ final class YubaiUITests: XCTestCase {
         app.navigationBars.buttons.element(boundBy: 0).tap()
         app.buttons["设置"].tap(); app.buttons["draftRetentionSettings"].tap()
         XCTAssertTrue(app.navigationBars["草稿自动清理"].waitForExistence(timeout: 5))
-        app.staticTexts["自定义天数"].tap()
+        let custom = app.buttons.matching(NSPredicate(format: "label == %@", "自定义天数")).firstMatch
+        XCTAssertTrue(custom.waitForExistence(timeout: 5)); custom.tap()
         let days = app.textFields["draftRetentionDaysInput"]; XCTAssertTrue(days.waitForExistence(timeout: 5))
         attach("09-草稿自动清理", app)
         days.tap(); days.typeText(XCUIKeyboardKey.delete.rawValue + "0")
