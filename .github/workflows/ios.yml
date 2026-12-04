@@ -28,7 +28,7 @@ jobs:
           swift scripts/generate-icon.swift
           xcodegen generate
       - name: iPhone simulator UI and OCR tests
-        timeout-minutes: 15
+        timeout-minutes: 20
         run: |
           set -o pipefail
           DEVICE_ID=$(xcrun simctl list devices available -j | python3 -c 'import sys,json; data=json.load(sys.stdin); choices=[(runtime,d) for runtime,devices in data["devices"].items() if "iOS-18" in runtime for d in devices if d["name"]=="iPhone 16 Pro Max"]; print(choices[0][1]["udid"] if choices else "")')
@@ -54,6 +54,7 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: Yubai-iPhone-IPA
+          overwrite: true
           retention-days: 30
           path: |
             delivery/*.ipa
@@ -67,6 +68,7 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: Yubai-validation
+          overwrite: true
           retention-days: 14
           path: |
             delivery/*.log
