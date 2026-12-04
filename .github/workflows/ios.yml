@@ -60,6 +60,7 @@ jobs:
             delivery/*.json
             delivery/*.entitlements
             delivery/*.md
+            delivery/AppIcon.png
             delivery/SHA256.txt
       - name: Upload validation reports
         if: always()

@@ -27,6 +27,9 @@ struct SettingsView: View {
             Section("常用设置") {
                 NavigationLink { ShortcutGuideView() } label: { Label("控制中心记账", systemImage: "switch.2") }
                 NavigationLink { CategoriesView() } label: { Label("记账分类", systemImage: "square.grid.2x2") }
+                NavigationLink { DraftRetentionSettingsView() } label: {
+                    HStack { Label("草稿自动清理", systemImage: "clock.arrow.circlepath"); Spacer(); Text("\(model.draftRetentionDays) 天").foregroundStyle(.secondary) }
+                }.accessibilityIdentifier("draftRetentionSettings")
                 Picker(selection: $appearance) { Text("跟随系统").tag("system"); Text("浅色").tag("light"); Text("深色").tag("dark") } label: { Label("外观", systemImage: "circle.lefthalf.filled") }
             }.listRowBackground(Palette.card)
             Section {
@@ -65,6 +68,46 @@ struct SettingsView: View {
             else { exportDocument = ExportDocument(data: Data(try await repository.exportCSV().utf8)); exportType = .commaSeparatedText; exportName = "余白账目-" + BookCalendar.format(Date(), "yyyyMMdd") }
             exporting = true
         } catch { model.error = error.localizedDescription }
+    }
+}
+
+struct DraftRetentionSettingsView: View {
+    @EnvironmentObject private var model: AppModel
+    @Environment(\.dismiss) private var dismiss
+    @State private var selection = 3
+    @State private var customDays = ""
+    @State private var saving = false
+    private var days: Int? { selection == -1 ? Int(customDays) : selection }
+    private var valid: Bool { days.map { (1...365).contains($0) } ?? false }
+    var body: some View {
+        Form {
+            Section("未确认的草稿保留多久") {
+                Picker("保留期限", selection: $selection) {
+                    Text("3 天（默认）").tag(3)
+                    Text("7 天").tag(7)
+                    Text("30 天").tag(30)
+                    Text("自定义天数").tag(-1)
+                }.pickerStyle(.inline).accessibilityIdentifier("draftRetentionPicker")
+                if selection == -1 {
+                    HStack { Text("保留天数"); TextField("1–365", text: $customDays).keyboardType(.numberPad).multilineTextAlignment(.trailing).accessibilityIdentifier("draftRetentionDaysInput"); Text("天").foregroundStyle(.secondary) }
+                }
+            } footer: {
+                Text("从草稿创建时间开始计算，每天按 24 小时计算。保存后立即按新期限清理已有草稿及其截图；已保存账目不受影响。正在编辑的草稿会暂时保留。")
+            }
+            Section {
+                Text("打开 App、回到前台及使用过程中会自动检查到期草稿。App 关闭时，iOS 不保证在到期时刻执行，届时会在下次打开时清理。").font(.footnote).foregroundStyle(.secondary)
+            }
+        }.scrollContentBackground(.hidden).background(Palette.paper).navigationTitle("草稿自动清理").navigationBarTitleDisplayMode(.inline).disabled(saving)
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("保存") { Task {
+                        guard let days, valid else { return }; saving = true
+                        if await model.perform({ try await $0.setDraftRetentionDays(days) }) { model.showToast("草稿保留期限已更新"); dismiss() }
+                        saving = false
+                    } }.disabled(!valid || saving).accessibilityIdentifier("saveDraftRetention")
+                }
+            }
+            .onAppear { let days = model.draftRetentionDays; selection = [3, 7, 30].contains(days) ? days : -1; customDays = String(days) }
     }
 }
 

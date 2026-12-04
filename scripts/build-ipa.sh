@@ -23,5 +23,6 @@ cp Config/App.entitlements delivery/App.entitlements
 cp Config/Widget.entitlements delivery/Widget.entitlements
 cp docs/USER_GUIDE.md delivery/使用指南.md
 cp docs/SIGNING.md delivery/签名说明.md
+cp App/Assets.xcassets/AppIcon.appiconset/AppIcon.png delivery/AppIcon.png
 shasum -a 256 delivery/余白记账.ipa > delivery/SHA256.txt
 echo 'IPA package created.'

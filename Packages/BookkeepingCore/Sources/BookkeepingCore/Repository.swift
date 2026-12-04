@@ -2,7 +2,7 @@ import Foundation
 import CSQLite
 
 public enum BookkeepingError: LocalizedError {
-    case database(String), invalidAmount, missingLedger, duplicate(String), invalidBackup, draftAlreadySaved
+    case database(String), invalidAmount, missingLedger, duplicate(String), invalidBackup, draftAlreadySaved, invalidDraftRetention
     public var errorDescription: String? {
         switch self {
         case .database(let text): return "本地数据库暂时无法操作：\(text)"
@@ -11,6 +11,7 @@ public enum BookkeepingError: LocalizedError {
         case .duplicate(let id): return "这笔交易已记录（\(id.prefix(8))），请查看已有账目。"
         case .invalidBackup: return "备份格式或数据不正确，原有账目未改变。"
         case .draftAlreadySaved: return "这张草稿已经保存，请勿重复提交。"
+        case .invalidDraftRetention: return "请输入 1–365 之间的保留天数。"
         }
     }
 }
@@ -164,6 +165,28 @@ public actor BookkeepingRepository {
     public func deleteDraft(id: String) throws {
         try transaction { try database.execute("INSERT OR IGNORE INTO saved_drafts(id,entry_id) VALUES(?,'')", [id]); try remove(kind: "draft", id: id) }
     }
+    public func draftRetentionDays() throws -> Int {
+        let value = try database.rows("SELECT payload FROM objects WHERE kind='setting' AND id='draftRetentionDays'").first?.first
+        guard let value, let days = Int(value), (1...365).contains(days) else { return 3 }
+        return days
+    }
+    public func setDraftRetentionDays(_ days: Int) throws {
+        guard (1...365).contains(days) else { throw BookkeepingError.invalidDraftRetention }
+        try database.execute("INSERT OR REPLACE INTO objects(kind,id,payload) VALUES('setting','draftRetentionDays',?)", [String(days)])
+    }
+    @discardableResult public func purgeExpiredDrafts(now: Date = Date(), excludingIDs: Set<String> = []) throws -> [Draft] {
+        try transaction {
+            let cutoff = now.addingTimeInterval(-Double(try draftRetentionDays()) * 86_400)
+            // Age is measured from draft creation, never the payment date in an old receipt.
+            let expired = try objects("draft", as: Draft.self).filter { $0.createdAt <= cutoff && !excludingIDs.contains($0.id) }
+            for draft in expired {
+                // Tombstones also prevent a delayed autosave from resurrecting an expired draft.
+                try database.execute("INSERT OR IGNORE INTO saved_drafts(id,entry_id) VALUES(?,'')", [draft.id])
+                try remove(kind: "draft", id: draft.id)
+            }
+            return expired
+        }
+    }
     public func duplicateEntryID(for entry: Entry) throws -> String? {
         guard !entry.transactionID.isEmpty else { return nil }
         let key = entry.channel + ":" + entry.transactionID + ":" + entry.kind.rawValue
@@ -203,6 +226,7 @@ public actor BookkeepingRepository {
               !backup.categories.isEmpty,
               backup.budgets.allSatisfy({ $0.amount > 0 && $0.amount <= Money.maximum && backup.ledgers.map(\.id).contains($0.ledgerID) }),
               backup.entries.allSatisfy({ $0.amount > 0 && $0.amount <= Money.maximum && backup.ledgers.map(\.id).contains($0.ledgerID) }) else { throw BookkeepingError.invalidBackup }
+        let retentionDays = try draftRetentionDays()
         try transaction {
             try database.execute("DELETE FROM objects"); try database.execute("DELETE FROM transaction_keys"); try database.execute("DELETE FROM saved_drafts")
             for ledger in backup.ledgers { try put(ledger, kind: "ledger", id: ledger.id) }
@@ -213,6 +237,7 @@ public actor BookkeepingRepository {
                 if !entry.transactionID.isEmpty { try database.execute("INSERT INTO transaction_keys(key,entry_id) VALUES(?,?)", [entry.channel + ":" + entry.transactionID + ":" + entry.kind.rawValue, entry.id]) }
             }
             try database.execute("INSERT INTO objects(kind,id,payload) VALUES('setting','defaultLedger',?)", [backup.defaultLedgerID])
+            try database.execute("INSERT INTO objects(kind,id,payload) VALUES('setting','draftRetentionDays',?)", [String(retentionDays)])
         }
     }
     public func exportCSV() throws -> String {

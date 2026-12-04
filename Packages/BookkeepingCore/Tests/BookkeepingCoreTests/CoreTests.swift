@@ -3,6 +3,53 @@ import CSQLite
 @testable import BookkeepingCore
 
 final class CoreTests: XCTestCase {
+    func testDraftRetentionDefaultsCustomPersistenceAndBackupRestore() async throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let url = directory.appendingPathComponent("test.sqlite"), repository = try BookkeepingRepository(url: url)
+        let initial = try await repository.draftRetentionDays(); XCTAssertEqual(initial, 3)
+        try await repository.setDraftRetentionDays(10)
+        let reopened = try BookkeepingRepository(url: url)
+        let custom = try await reopened.draftRetentionDays(); XCTAssertEqual(custom, 10)
+        for invalid in [0, -1, 366] {
+            do { try await repository.setDraftRetentionDays(invalid); XCTFail("Invalid retention accepted") }
+            catch BookkeepingError.invalidDraftRetention {} catch { throw error }
+        }
+        let ledger = try await repository.defaultLedgerID(), now = BookCalendar.date("2026-12-04 12:00:00")!
+        let draft = Draft(entry: Entry(ledgerID: ledger, amount: 2000), createdAt: now.addingTimeInterval(-7 * 86_400))
+        try await repository.saveDraft(draft)
+        let before = try await repository.purgeExpiredDrafts(now: now); XCTAssertTrue(before.isEmpty)
+        try await repository.setDraftRetentionDays(3)
+        let after = try await repository.purgeExpiredDrafts(now: now); XCTAssertEqual(after.map(\.id), [draft.id])
+        try await repository.setDraftRetentionDays(10)
+        let backup = try await repository.exportBackup(); try await repository.restoreBackup(backup)
+        let retained = try await repository.draftRetentionDays(); XCTAssertEqual(retained, 10)
+    }
+    func testExpiredDraftCleanupBoundaryActiveDraftAndSavedEntries() async throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let repository = try BookkeepingRepository(url: directory.appendingPathComponent("test.sqlite"))
+        let ledger = try await repository.defaultLedgerID(), now = BookCalendar.date("2026-12-04 12:00:00")!
+        let cutoff = now.addingTimeInterval(-3 * 86_400)
+        func draft(_ age: Date, paidAt: Date? = nil) -> Draft {
+            Draft(entry: Entry(ledgerID: ledger, amount: 2000, paidAt: paidAt ?? now), imageFilename: UUID().uuidString + ".image", createdAt: age)
+        }
+        let old = draft(cutoff.addingTimeInterval(-1)), boundary = draft(cutoff), recent = draft(cutoff.addingTimeInterval(1))
+        let active = draft(cutoff.addingTimeInterval(-86_400)), historical = draft(now, paidAt: now.addingTimeInterval(-90 * 86_400)), confirmed = draft(cutoff)
+        for item in [old, boundary, recent, active, historical, confirmed] { try await repository.saveDraft(item) }
+        try await repository.saveEntry(confirmed.entry, draftID: confirmed.id)
+        let expired = try await repository.purgeExpiredDrafts(now: now, excludingIDs: [active.id])
+        XCTAssertEqual(Set(expired.map(\.id)), [old.id, boundary.id])
+        XCTAssertEqual(Set(expired.compactMap(\.imageFilename)), [old.imageFilename!, boundary.imageFilename!])
+        let snapshot = try await repository.snapshot()
+        XCTAssertEqual(Set(snapshot.drafts.map(\.id)), [recent.id, active.id, historical.id])
+        XCTAssertEqual(snapshot.entries.map(\.id), [confirmed.entry.id])
+        XCTAssertEqual(BudgetSummary(ledgerID: ledger, budget: 10000, entries: snapshot.entries, date: now).spent, 2000)
+        try await repository.saveDraft(old)
+        let resurrected = try await repository.draft(id: old.id); XCTAssertNil(resurrected)
+        let afterClosing = try await repository.purgeExpiredDrafts(now: now)
+        XCTAssertEqual(afterClosing.map(\.id), [active.id])
+    }
     func testPresentationKeepsBudgetsAndChartsConsistentAcrossSelections() async throws {
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: directory) }

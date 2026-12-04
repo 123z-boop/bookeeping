@@ -44,9 +44,11 @@ struct EntryEditor: View {
                 VStack(spacing: 14) {
                     amountCard
                     detailsCard
+                    sourceCard
+                    noteCard
                     if recognizing { HStack(spacing: 10) { ProgressView(); Text("正在识别，已修改的内容会保留").font(.caption).foregroundStyle(.secondary) }.frame(maxWidth: .infinity, alignment: .leading) }
                     if !warnings.isEmpty { VStack(alignment: .leading, spacing: 5) { ForEach(warnings, id: \.self) { Label($0, systemImage: "info.circle").font(.caption).foregroundStyle(.secondary) } }.frame(maxWidth: .infinity, alignment: .leading) }
-                    sourceCard
+                    if imageFilename != nil || !entry.originalText.isEmpty { originalCard }
                 }.padding(.horizontal, 20).padding(.vertical, 12)
             }.scrollDismissesKeyboard(.interactively).background(Palette.paper)
                 .navigationTitle(session.isExisting ? "账目详情" : "确认这一笔").navigationBarTitleDisplayMode(.inline)
@@ -82,7 +84,7 @@ struct EntryEditor: View {
                     TextField("0.00", text: Binding(get: { amount }, set: { amount = $0; touched.insert(.amount) })).keyboardType(.decimalPad).font(.system(size: 36, weight: .medium, design: .rounded)).monospacedDigit().accessibilityIdentifier("amountInput")
                 }.padding(.vertical, 2)
                 Divider().opacity(0.4)
-                TextField("用途，例如午饭、桶装水", text: binding(\.title, .title)).font(.system(size: 17, weight: .medium)).accessibilityIdentifier("entryTitle")
+                TextField("商品名称，例如午饭、桶装水", text: binding(\.title, .title)).font(.system(size: 17, weight: .medium)).accessibilityIdentifier("entryTitle")
             }
         }
     }
@@ -96,18 +98,28 @@ struct EntryEditor: View {
                 }.font(.subheadline)
                 Divider().opacity(0.4)
                 DatePicker("时间", selection: binding(\.paidAt, .date), displayedComponents: [.date, .hourAndMinute]).font(.subheadline).environment(\.timeZone, BookCalendar.calendar.timeZone)
-                Divider().opacity(0.4)
-                TextField("备注：商品、规格、数量等细节", text: binding(\.note, .note), axis: .vertical).lineLimit(2...4).font(.subheadline).accessibilityIdentifier("entryNote")
             }
         }
     }
     private var sourceCard: some View {
         PaperCard(inset: 16) {
-            DisclosureGroup("商户及原始信息", isExpanded: $originalExpanded) {
+            VStack(alignment: .leading, spacing: 12) {
+                TextField("商户名称", text: binding(\.merchant, .merchant)).font(.subheadline).accessibilityIdentifier("merchantInput")
+                Divider().opacity(0.4)
+                PhotosPicker(selection: $selectedPhoto, matching: .images) { Label(imageFilename == nil ? "选择付款截图" : "更换付款截图", systemImage: "photo").frame(maxWidth: .infinity, alignment: .leading) }.font(.subheadline).disabled(recognizing || saving).accessibilityIdentifier("receiptPicker")
+            }
+        }
+    }
+    private var noteCard: some View {
+        PaperCard(inset: 16) {
+            TextField("备注：商品、规格、数量等细节", text: binding(\.note, .note), axis: .vertical).lineLimit(2...4).font(.subheadline).accessibilityIdentifier("entryNote")
+        }
+    }
+    private var originalCard: some View {
+        PaperCard(inset: 16) {
+            DisclosureGroup("原始截图与识别内容", isExpanded: $originalExpanded) {
                 if originalExpanded {
                 VStack(alignment: .leading, spacing: 14) {
-                    TextField("商户名称", text: binding(\.merchant, .merchant)).textFieldStyle(.roundedBorder).accessibilityIdentifier("merchantInput")
-                    PhotosPicker(selection: $selectedPhoto, matching: .images) { Label(imageFilename == nil ? "选择付款截图" : "更换付款截图", systemImage: "photo") }.disabled(recognizing || saving)
                     if let filename = imageFilename { ReceiptImageView(filename: filename) }
                     if !entry.originalText.isEmpty { Text(entry.originalText).font(.caption2).foregroundStyle(.secondary).textSelection(.enabled) }
                 }.padding(.top, 12)

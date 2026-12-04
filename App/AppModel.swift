@@ -24,6 +24,7 @@ enum OverviewRoute: Hashable { case drafts, entries, shortcut }
     @Published var savedEntryID: String?
     @Published var loading = true
     @Published var revision = 0
+    @Published private(set) var draftRetentionDays = 3
     @Published private(set) var presentation = LedgerPresentation(snapshot: nil, ledgerID: "", month: Date())
     private var didBootstrap = false
     private var toastTask: Task<Void, Never>?
@@ -65,6 +66,7 @@ enum OverviewRoute: Hashable { case drafts, entries, shortcut }
         if ProcessInfo.processInfo.arguments.contains("--historic-smoke") { await PreviewReceipt.openHistoric(model: self) }
         if ProcessInfo.processInfo.arguments.contains("--missing-image-smoke") { await PreviewReceipt.missingImage(model: self) }
         if ProcessInfo.processInfo.arguments.contains("--widget-default-smoke") { await PreviewReceipt.checkDefaultWidget(model: self) }
+        if ProcessInfo.processInfo.arguments.contains("--draft-retention-smoke") { await PreviewReceipt.seedDraftRetention(model: self) }
         #endif
         await consumePendingDraft()
     }
@@ -84,6 +86,14 @@ enum OverviewRoute: Hashable { case drafts, entries, shortcut }
     private func loadSnapshot() async {
         do {
             let repository = try await Task.detached { try Persistence.repository() }.value
+            var excluded = Set<String>()
+            if let editor, !editor.isExisting { excluded.insert(editor.draftID) }
+            let expired = try await repository.purgeExpiredDrafts(excludingIDs: excluded)
+            if !expired.isEmpty {
+                await Task.detached(priority: .utility) { expired.forEach { AppStoragePaths.removeImage($0.imageFilename) } }.value
+            }
+            let retentionDays = try await repository.draftRetentionDays()
+            if draftRetentionDays != retentionDays { draftRetentionDays = retentionDays }
             let current = try await repository.snapshot()
             let newMonth = BookCalendar.monthKey(Date()), day = BookCalendar.format(Date(), "yyyy-MM-dd")
             let previous = snapshot
@@ -158,6 +168,7 @@ enum OverviewRoute: Hashable { case drafts, entries, shortcut }
         guard openingDraftID == nil, editor?.draftID != id else { return }
         openingDraftID = id
         defer { openingDraftID = nil }
+        await refresh()
         do {
             guard let draft = try await Persistence.repository().draft(id: id) else { error = "这张草稿已保存或已删除。"; await refresh(); return }
             editor = .init(draft: draft)

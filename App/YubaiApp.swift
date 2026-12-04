@@ -9,6 +9,13 @@ import SwiftUI
             RootView().environmentObject(model).tint(Palette.sage)
                 .preferredColorScheme(appearance == "dark" ? .dark : appearance == "light" ? .light : nil)
                 .task { await model.bootstrap() }
+                .task(id: scenePhase) {
+                    guard scenePhase == .active else { return }
+                    while !Task.isCancelled {
+                        do { try await Task.sleep(for: .seconds(60)) } catch { return }
+                        await model.refresh()
+                    }
+                }
                 .onOpenURL { url in Task { await model.open(url) } }
                 .onChange(of: scenePhase) { _, phase in if phase == .active { Task { await model.refresh(); await model.consumePendingDraft() } } }
                 .onReceive(NotificationCenter.default.publisher(for: DraftHandoff.notification)) { _ in Task { await model.consumePendingDraft() } }

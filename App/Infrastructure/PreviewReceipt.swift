@@ -5,6 +5,22 @@ import UniformTypeIdentifiers
 import BookkeepingCore
 
 enum PreviewReceipt {
+    @MainActor static func seedDraftRetention(model: AppModel) async {
+        guard model.drafts.isEmpty && model.entries.isEmpty else { return }
+        do {
+            let repository = try Persistence.repository(), ledger = try await repository.defaultLedgerID(), now = Date()
+            for (title, age) in [("Expired draft", 4.0), ("Recent draft", 2.0), ("Fresh draft", 0.0)] {
+                let filename = try AppStoragePaths.writeImage(data(), id: UUID().uuidString)
+                try await repository.saveDraft(Draft(entry: Entry(ledgerID: ledger, amount: 100, title: title), imageFilename: filename, createdAt: now.addingTimeInterval(-age * 86_400)))
+            }
+            try await repository.saveEntry(Entry(ledgerID: ledger, amount: 1200, title: "Confirmed entry"))
+            await model.refresh()
+            let referenced = Set(model.drafts.compactMap(\.imageFilename))
+            let remaining = try FileManager.default.contentsOfDirectory(atPath: AppStoragePaths.images.path)
+            guard remaining.count == 2 && Set(remaining) == referenced else { model.error = "到期草稿截图清理失败。"; return }
+            model.overviewPath = [.drafts]
+        } catch { model.error = error.localizedDescription }
+    }
     @MainActor static func checkDefaultWidget(model: AppModel) async {
         let ledger = Ledger(name: "Widget switch test", monthlyBudget: 990000)
         guard await model.perform({ repository in

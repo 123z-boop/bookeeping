@@ -17,5 +17,6 @@ Yubai.xcodeproj/
 *.jpeg
 *.png
 !App/Assets.xcassets/**
+!Design/*.png
 !docs/previews/**
 .env
