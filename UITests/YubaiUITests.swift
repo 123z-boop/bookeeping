@@ -20,6 +20,13 @@ final class YubaiUITests: XCTestCase {
         let name = app.textFields["entryTitle"]; name.tap(); name.typeText(title)
         if app.buttons["收起键盘"].exists { app.buttons["收起键盘"].tap() }
     }
+    private func replaceText(_ field: XCUIElement, with text: String) {
+        let previous = field.value as? String ?? ""
+        // A centered tap in a trailing-aligned field can put the caret before its value.
+        field.coordinate(withNormalizedOffset: CGVector(dx: 1, dy: 0.5)).withOffset(CGVector(dx: -1, dy: 0)).tap()
+        field.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: previous.count) + text)
+        XCTAssertEqual(field.value as? String, text)
+    }
     private func firstEntry(_ app: XCUIApplication) -> XCUIElement {
         app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "entryRow-")).firstMatch
     }
@@ -46,9 +53,10 @@ final class YubaiUITests: XCTestCase {
         XCTAssertTrue(custom.waitForExistence(timeout: 5)); custom.tap()
         let days = app.textFields["draftRetentionDaysInput"]; XCTAssertTrue(days.waitForExistence(timeout: 5))
         attach("09-草稿自动清理", app)
-        days.tap(); days.typeText(XCUIKeyboardKey.delete.rawValue + "0")
-        XCTAssertFalse(app.buttons["saveDraftRetention"].isEnabled)
-        days.typeText(XCUIKeyboardKey.delete.rawValue + "1"); app.buttons["saveDraftRetention"].tap()
+        replaceText(days, with: "0")
+        let disabled = XCTNSPredicateExpectation(predicate: NSPredicate(format: "enabled == false"), object: app.buttons["saveDraftRetention"])
+        XCTAssertEqual(XCTWaiter.wait(for: [disabled], timeout: 3), .completed)
+        replaceText(days, with: "1"); app.buttons["saveDraftRetention"].tap()
         XCTAssertTrue(app.navigationBars["设置"].waitForExistence(timeout: 5)); app.buttons["完成"].tap()
         let drafts = app.buttons["openDrafts"]; reveal(drafts, in: app); drafts.tap()
         XCTAssertTrue(app.navigationBars["保留的草稿"].waitForExistence(timeout: 5))
