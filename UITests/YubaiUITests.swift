@@ -71,6 +71,8 @@ final class YubaiUITests: XCTestCase {
         let app = launch()
         XCTAssertTrue(app.buttons["newEntry"].waitForExistence(timeout: 15)); app.buttons["newEntry"].tap()
         enter(app, amount: "25.50", title: "Lunch test")
+        let lunch = app.buttons["categoryOption-lunch"]
+        XCTAssertTrue(lunch.isHittable); lunch.tap(); XCTAssertTrue(lunch.isSelected)
         XCTAssertFalse(app.staticTexts["支付渠道"].exists)
         XCTAssertTrue(app.buttons["saveEntry"].isHittable)
         let note = app.descendants(matching: .any).matching(identifier: "entryNote").firstMatch
@@ -83,6 +85,7 @@ final class YubaiUITests: XCTestCase {
         app.buttons["saveEntry"].tap()
         let saved = app.staticTexts["Lunch test"]; XCTAssertTrue(saved.waitForExistence(timeout: 8)); saved.firstMatch.tap()
         XCTAssertEqual(app.textFields["amountInput"].value as? String, "25.50")
+        XCTAssertTrue(app.buttons["categoryOption-lunch"].isSelected)
         XCTAssertFalse(app.buttons["deleteEntry"].exists); app.buttons["closeEditor"].tap()
         swipeDelete(firstEntry(app), in: app)
         XCTAssertFalse(app.staticTexts["Lunch test"].exists)
@@ -158,6 +161,21 @@ final class YubaiUITests: XCTestCase {
         let app = launch(["--missing-image-smoke"])
         XCTAssertTrue(app.alerts.firstMatch.waitForExistence(timeout: 15))
         XCTAssertTrue(app.alerts.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "缺少付款截图")).firstMatch.exists)
+    }
+    func testPaymentSummaryOCRAndOneTapCategorySelection() throws {
+        let app = launch(["--payment-summary-smoke"]), amount = app.textFields["amountInput"]
+        XCTAssertTrue(amount.waitForExistence(timeout: 20))
+        let recognized = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value == %@", "12.88"), object: amount)
+        XCTAssertEqual(XCTWaiter.wait(for: [recognized], timeout: 30), .completed)
+        XCTAssertEqual(app.textFields["merchantInput"].value as? String, "示例平台商户")
+        let lunch = app.buttons["categoryOption-lunch"]
+        XCTAssertTrue(lunch.isHittable); lunch.tap(); XCTAssertTrue(lunch.isSelected)
+        XCTAssertTrue(app.buttons["categoryOption-other"].isHittable)
+        attach("10-支付成功页与直接分类", app)
+        app.buttons["saveEntry"].tap()
+        let saved = app.staticTexts["示例平台商户"]; XCTAssertTrue(saved.waitForExistence(timeout: 8)); saved.firstMatch.tap()
+        XCTAssertTrue(app.buttons["categoryOption-lunch"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["categoryOption-lunch"].isSelected)
     }
     func testRealVisionReceiptRecognition() throws {
         let app = launch(["--intent-smoke"]), amount = app.textFields["amountInput"]

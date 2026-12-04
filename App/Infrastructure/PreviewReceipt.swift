@@ -66,6 +66,26 @@ enum PreviewReceipt {
             await model.consumePendingDraft()
         } catch { model.error = error.localizedDescription }
     }
+    static func paymentSummaryData() -> Data {
+        let renderer = UIGraphicsImageRenderer(size: CGSize(width: 1200, height: 2200))
+        return renderer.pngData { context in
+            UIColor(red: 0.1, green: 0.45, blue: 0.98, alpha: 1).setFill(); context.fill(CGRect(x: 0, y: 0, width: 1200, height: 2200))
+            func line(_ text: String, x: CGFloat = 70, y: CGFloat, size: CGFloat = 45, color: UIColor = .white) {
+                (text as NSString).draw(at: CGPoint(x: x, y: y), withAttributes: [.font: UIFont.systemFont(ofSize: size), .foregroundColor: color])
+            }
+            line("11:30 配送中 11:43送达", y: 45, size: 32)
+            line("支付成功", x: 430, y: 210, size: 60)
+            line("¥12.88", x: 330, y: 360, size: 130)
+            line("示例平台商户", y: 620); line("¥12.90", x: 930, y: 620)
+            line("网商银行福利金抵扣", y: 730); line("-¥0.02", x: 930, y: 730)
+            line("付款方式", y: 840); line("网商银行储蓄卡(0000)", x: 640, y: 840)
+            UIColor.white.setFill(); context.fill(CGRect(x: 40, y: 1020, width: 1120, height: 1000))
+            line("支付有礼", y: 1060, color: .black)
+            line("1.47", x: 160, y: 1260, size: 200, color: .red)
+            line("到店支付立减红包", y: 1560, color: .black)
+            line("+10 支付宝积分", y: 1790, color: .black)
+        }
+    }
     static func data() -> Data {
         let renderer = UIGraphicsImageRenderer(size: CGSize(width: 1200, height: 2200))
         return renderer.pngData { context in

@@ -92,10 +92,25 @@ struct EntryEditor: View {
         PaperCard(inset: 16) {
             VStack(spacing: 12) {
                 HStack(spacing: 12) {
-                    Picker("分类", selection: binding(\.categoryID, .category)) { ForEach(model.categories) { Label($0.name, systemImage: $0.symbol).tag($0.id) } }.labelsHidden().accessibilityLabel("分类")
+                    Text("分类").fontWeight(.medium)
                     Spacer(minLength: 0)
                     Picker("账本", selection: binding(\.ledgerID, .ledger)) { ForEach(model.ledgers.filter { !$0.archived || $0.id == entry.ledgerID }) { Text($0.name).tag($0.id) } }.labelsHidden().accessibilityLabel("账本")
                 }.font(.subheadline)
+                LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8), count: 4), spacing: 8) {
+                    ForEach(model.categories) { category in
+                        let selected = entry.categoryID == category.id
+                        Button { entry.categoryID = category.id; touched.insert(.category) } label: {
+                            VStack(spacing: 3) {
+                                Image(systemName: category.symbol).font(.system(size: 15, weight: .medium))
+                                Text(category.name).font(.system(size: 11, weight: selected ? .semibold : .regular)).lineLimit(1).minimumScaleFactor(0.75)
+                            }.frame(maxWidth: .infinity, minHeight: 44)
+                                .foregroundStyle(selected ? Color.white : Palette.tint(category.tint))
+                                .background(selected ? Palette.tint(category.tint) : Palette.tint(category.tint).opacity(0.08), in: RoundedRectangle(cornerRadius: 12))
+                        }.buttonStyle(LiftButton()).accessibilityLabel(category.name)
+                            .accessibilityIdentifier("categoryOption-" + category.id)
+                            .accessibilityAddTraits(selected ? .isSelected : [])
+                    }
+                }.accessibilityElement(children: .contain).accessibilityLabel("记账分类")
                 Divider().opacity(0.4)
                 DatePicker("时间", selection: binding(\.paidAt, .date), displayedComponents: [.date, .hourAndMinute]).font(.subheadline).environment(\.timeZone, BookCalendar.calendar.timeZone)
             }

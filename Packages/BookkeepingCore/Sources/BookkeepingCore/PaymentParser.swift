@@ -25,7 +25,7 @@ public struct PaymentRecognition: Sendable {
 }
 
 public enum PaymentParser {
-    private static let labels = ["当前状态", "交易状态", "支付时间", "付款时间", "交易时间", "商品说明", "商品", "商户全称", "收款方全称", "收单机构", "支付方式", "付款方式", "交易单号", "商户单号", "订单金额", "支付奖励", "账单分类", "账单管理", "更多", "计入收支"]
+    private static let labels = ["当前状态", "交易状态", "支付时间", "付款时间", "交易时间", "商品说明", "商品", "商户全称", "收款方全称", "收单机构", "支付方式", "付款方式", "交易单号", "商户单号", "订单金额", "支付奖励", "支付有礼", "支付宝积分", "账单分类", "账单管理", "更多", "计入收支"]
     public static func parse(lines: [RecognizedLine], capturedAt: Date = Date()) -> PaymentRecognition {
         let sorted = lines.sorted { $0.y == $1.y ? $0.x < $1.x : $0.y > $1.y }
         var grouped: [[RecognizedLine]] = []
@@ -65,7 +65,9 @@ public enum PaymentParser {
         else { channel = "其他" }
         var scored: [(Int64, Double, Int)] = []
         let amountPattern = #"[−－-]?\s*[¥￥]?\s*\d{1,8}[.．]\d{2}(?!\d)"#
+        let promotionalStart = rows.firstIndex { row in ["支付有礼", "支付奖励", "支付宝积分"].contains { row.contains($0) } } ?? rows.count
         for (index, row) in rows.enumerated() {
+            if index >= promotionalStart { continue }
             if row.range(of: #"\d{4}[-年/]\d{1,2}[-月/]"#, options: .regularExpression) != nil || row.contains("单号") { continue }
             for match in matches(amountPattern, row) {
                 let clean = match.replacingOccurrences(of: "．", with: ".").replacingOccurrences(of: "−", with: "-").replacingOccurrences(of: "－", with: "-").replacingOccurrences(of: " ", with: "")
@@ -91,9 +93,24 @@ public enum PaymentParser {
             paidAt = BookCalendar.date(normalized) ?? BookCalendar.date(normalized, format: "yyyy-M-d H:mm")
         }
         if paidAt == nil { warnings.append("未识别到支付时间，暂填当前时间，请核对。") }
+        let paymentSummary = succeeded && !compact.contains("账单详情") && !compact.contains("当前状态")
         var merchant = field(["商户全称", "商家名称", "商户名称"])
+        if merchant.isEmpty, paymentSummary, let amountRow = scored.first?.2 {
+            let methodRow = rows.indices.first { index in index > amountRow && ["付款方式", "支付方式"].contains(where: { rows[index].trimmingCharacters(in: .whitespaces).hasPrefix($0) }) } ?? rows.count
+            let end = min(methodRow, promotionalStart)
+            // Some success pages place the platform merchant and original amount below the main amount.
+            if amountRow + 1 < end {
+                for index in (amountRow + 1)..<end {
+                    let row = rows[index].trimmingCharacters(in: .whitespaces)
+                    if ["优惠", "抵扣", "福利", "折扣", "红包", "立减", "订单金额", "实付", "付款金额", "支付金额", "成功", "完成"].contains(where: { row.contains($0) }) { continue }
+                    let name = row.replacingOccurrences(of: amountPattern + #"\s*元?\s*$"#, with: "", options: .regularExpression).trimmingCharacters(in: .whitespaces)
+                    let nextIsAmount = index + 1 < end && rows[index + 1].trimmingCharacters(in: .whitespaces).range(of: "^" + amountPattern + #"\s*元?$"#, options: .regularExpression) != nil
+                    if name.range(of: #"[\p{Han}A-Za-z]"#, options: .regularExpression) != nil && (name != row || row.contains("平台商户") || nextIsAmount) { merchant = name; break }
+                }
+            }
+        }
         if merchant.isEmpty, let amountRow = scored.first?.2, amountRow > 0 {
-            let exclusions = ["账单", "全部", "返回", "交易成功", "支付成功", "付款成功", "中国移动", "中国联通", "中国电信"]
+            let exclusions = ["账单", "全部", "返回", "交易成功", "支付成功", "付款成功", "中国移动", "中国联通", "中国电信", "配送中", "送达", "完成"]
             merchant = rows.prefix(amountRow).reversed().first { row in
                 !exclusions.contains(where: { row.contains($0) }) && row.range(of: #"[\p{Han}A-Za-z]"#, options: .regularExpression) != nil && !row.contains("订单")
             } ?? ""
@@ -101,6 +118,7 @@ public enum PaymentParser {
         if merchant.isEmpty { merchant = field(["收款方全称", "收款方", "收款商户"]) }
         let product = field(["商品说明", "商品名称", "商品", "交易说明"], continuation: true)
         let title = product.replacingOccurrences(of: #"[－-]美团App.*$"#, with: "", options: .regularExpression).replacingOccurrences(of: #"\s*\d{18,}.*$"#, with: "", options: .regularExpression).trimmingCharacters(in: .whitespacesAndNewlines)
+        if paymentSummary && title.isEmpty { warnings.append("页面未提供商品明细，可补充名称或直接点选分类。") }
         let method = field(["付款方式", "支付方式"]).trimmingCharacters(in: CharacterSet(charactersIn: " >›ⓘ"))
         let transactionID = field(["交易单号", "交易订单号", "订单号"]).replacingOccurrences(of: " ", with: "")
         var notes: [String] = []

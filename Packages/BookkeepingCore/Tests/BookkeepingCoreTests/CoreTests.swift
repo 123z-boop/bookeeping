@@ -180,6 +180,29 @@ final class CoreTests: XCTestCase {
         let result = PaymentParser.parse(lines: rows(["账单详情", "美团", "-9.91", "交易成功", "订单金额 9.92", "网商银行福利金抵扣 -0.01", "支付时间 2026-12-03 10:40:40", "付款方式 网商银行储蓄卡(0000)", "商品说明 某食尚餐厅（示例店）-美团App-200000000000000000", "支付奖励", "收款方全称 某平台公司", "更多"]))
         XCTAssertEqual(result.amount, 991); XCTAssertEqual(result.channel, "支付宝"); XCTAssertEqual(result.merchant, "美团"); XCTAssertTrue(result.title.contains("食尚餐厅")); XCTAssertEqual(result.categoryID, "breakfast"); XCTAssertTrue(result.note.contains("9.92"))
     }
+    func testPaymentSuccessSummaryUsesVisibleAmountAndMerchantWithoutInventingDetails() {
+        let captured = BookCalendar.date("2026-12-04 11:30:00")!
+        let lines: [RecognizedLine] = [
+            .init(text: "11:30 配送中 11:43送达", y: 0.96), .init(text: "支付成功", y: 0.88),
+            .init(text: "¥12.88", y: 0.79, height: 0.05),
+            .init(text: "拼多多平台商户", x: 0.05, y: 0.71), .init(text: "¥12.90", x: 0.8, y: 0.71),
+            .init(text: "网商银行福利金抵扣", x: 0.05, y: 0.66), .init(text: "-¥0.02", x: 0.8, y: 0.66),
+            .init(text: "付款方式 网商银行储蓄卡(0000)", y: 0.61), .init(text: "支付有礼", y: 0.52),
+            .init(text: "1.47元 到店支付立减红包", y: 0.43, height: 0.12), .init(text: "+10 支付宝积分", y: 0.3)
+        ]
+        let result = PaymentParser.parse(lines: lines, capturedAt: captured)
+        XCTAssertEqual(result.amount, 1288); XCTAssertEqual(result.merchant, "拼多多平台商户")
+        XCTAssertEqual(result.channel, "支付宝"); XCTAssertEqual(result.categoryID, "other")
+        XCTAssertEqual(result.title, ""); XCTAssertEqual(result.transactionID, ""); XCTAssertEqual(result.paidAt, captured)
+        XCTAssertTrue(result.note.contains("0.02")); XCTAssertFalse(result.note.contains("1.47"))
+        XCTAssertTrue(result.warnings.contains { $0.contains("支付时间") }); XCTAssertTrue(result.warnings.contains { $0.contains("商品明细") })
+    }
+    func testSuccessPageSupportsSplitMerchantAmountRowsAndIgnoresStatusBar() {
+        let result = PaymentParser.parse(lines: rows(["11:30 配送中 11:43送达", "支付成功", "¥12.88", "某平台商户", "¥12.90", "福利金抵扣 -¥0.02", "付款方式 银行卡", "支付有礼", "8.88元红包"]))
+        XCTAssertEqual(result.amount, 1288); XCTAssertEqual(result.merchant, "某平台商户"); XCTAssertEqual(result.categoryID, "other")
+        let missing = PaymentParser.parse(lines: rows(["11:30 配送中 11:43送达", "支付成功", "¥12.88", "付款方式 银行卡", "支付有礼", "8.88元红包"]))
+        XCTAssertEqual(missing.amount, 1288); XCTAssertTrue(missing.merchant.isEmpty)
+    }
     func testSplitColumnsAndFailedPayment() {
         let result = PaymentParser.parse(lines: [.init(text: "支付金额", x: 0.1, y: 0.8), .init(text: "¥28.50", x: 0.5, y: 0.8), .init(text: "支付失败", y: 0.7)])
         XCTAssertEqual(result.amount, 2850); XCTAssertTrue(result.warnings.contains { $0.contains("未成功") }); XCTAssertTrue(result.warnings.contains { $0.contains("时间") })
