@@ -18,3 +18,22 @@ struct EntryListRow: View {
             }
     }
 }
+
+struct EntryDaySections: View {
+    let groups: [EntryDayGroup]
+    let context: String
+    var reasonsByID: [String: [String]] = [:]
+    var body: some View {
+        ForEach(groups) { group in
+            Section {
+                ForEach(group.entries) { entry in EntryListRow(entry: entry, reasons: reasonsByID[entry.id] ?? []) }
+            } header: {
+                Text(group.title).font(.system(size: 12, weight: .medium)).foregroundStyle(Palette.sage)
+                    .padding(.horizontal, 10).padding(.vertical, 6)
+                    .background(Palette.sage.opacity(0.08), in: RoundedRectangle(cornerRadius: 8))
+                    .frame(maxWidth: .infinity, alignment: .leading).textCase(nil)
+                    .accessibilityIdentifier("dayHeader-" + context + "-" + group.id)
+            }
+        }
+    }
+}

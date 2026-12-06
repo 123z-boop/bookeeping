@@ -68,6 +68,7 @@ enum OverviewRoute: Hashable { case drafts, entries, shortcut }
         if ProcessInfo.processInfo.arguments.contains("--missing-image-smoke") { await PreviewReceipt.missingImage(model: self) }
         if ProcessInfo.processInfo.arguments.contains("--widget-default-smoke") { await PreviewReceipt.checkDefaultWidget(model: self) }
         if ProcessInfo.processInfo.arguments.contains("--draft-retention-smoke") { await PreviewReceipt.seedDraftRetention(model: self) }
+        if ProcessInfo.processInfo.arguments.contains("--day-grouping-smoke") { await PreviewReceipt.seedDayGroups(model: self) }
         #endif
         await consumePendingDraft()
     }

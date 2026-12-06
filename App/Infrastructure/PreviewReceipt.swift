@@ -5,6 +5,17 @@ import UniformTypeIdentifiers
 import BookkeepingCore
 
 enum PreviewReceipt {
+    @MainActor static func seedDayGroups(model: AppModel) async {
+        if await model.perform({ repository in
+            let ledger = try await repository.defaultLedgerID(), now = Date()
+            for (id, title, date, amount, created) in [
+                ("day-dinner", "Day dinner", "2026-12-06 18:00:00", Int64(1800), -1.0),
+                ("day-lunch", "Day lunch", "2026-12-06 12:00:00", Int64(1200), -2.0),
+                ("day-water", "Day water", "2026-12-05 10:00:00", Int64(2000), -3.0),
+                ("day-historical", "Day historical", "2026-10-26 10:00:00", Int64(500), 0.0)
+            ] { try await repository.saveEntry(Entry(id: id, ledgerID: ledger, amount: amount, paidAt: BookCalendar.date(date)!, title: title, createdAt: now.addingTimeInterval(created))) }
+        }) { model.overviewPath = [.entries] }
+    }
     @MainActor static func seedDraftRetention(model: AppModel) async {
         guard model.drafts.isEmpty && model.entries.isEmpty else { return }
         do {

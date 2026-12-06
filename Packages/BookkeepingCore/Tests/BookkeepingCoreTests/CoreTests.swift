@@ -3,6 +3,58 @@ import CSQLite
 @testable import BookkeepingCore
 
 final class CoreTests: XCTestCase {
+    func testDayGroupsUseBeijingPaymentDayAndKeepEveryEntryKind() {
+        let late = Entry(id: "late", ledgerID: "a", amount: 100, paidAt: BookCalendar.date("2026-12-05 23:59:59")!, createdAt: Date(timeIntervalSince1970: 1))
+        let midnight = Entry(id: "midnight", ledgerID: "a", amount: 200, paidAt: late.paidAt.addingTimeInterval(1))
+        let income = Entry(id: "income", ledgerID: "a", kind: .income, amount: 300, paidAt: midnight.paidAt.addingTimeInterval(60))
+        let refund = Entry(id: "refund", ledgerID: "a", kind: .refund, amount: 50, paidAt: income.paidAt.addingTimeInterval(60))
+        let transfer = Entry(id: "transfer", ledgerID: "a", kind: .transfer, amount: 500, paidAt: refund.paidAt.addingTimeInterval(60))
+        let groups = EntryTimeline.groupedByDay([late, midnight, income, refund, transfer])
+        XCTAssertEqual(groups.map(\.id), ["2026-12-06", "2026-12-05"])
+        XCTAssertEqual(groups[0].title, "2026年12月6日消费")
+        XCTAssertEqual(groups[0].entries.map(\.id), ["transfer", "refund", "income", "midnight"])
+        XCTAssertEqual(groups[1].entries.map(\.id), ["late"])
+        XCTAssertEqual(groups.flatMap(\.entries).count, 5)
+        XCTAssertTrue(EntryTimeline.groupedByDay([]).isEmpty)
+        let newYear = Entry(ledgerID: "a", amount: 100, paidAt: BookCalendar.date("2027-01-01 00:00:00")!)
+        XCTAssertEqual(EntryTimeline.groupedByDay([newYear, late]).map(\.id), ["2027-01-01", "2026-12-05"])
+    }
+    func testDayGroupingPreservesRecentHistoricalEntryAndSearchPriority() {
+        let now = BookCalendar.date("2026-12-06 12:00:00")!
+        let historical = Entry(id: "old", ledgerID: "a", amount: 2000, paidAt: BookCalendar.date("2026-10-26 12:00:00")!, createdAt: now)
+        let today = Entry(id: "today", ledgerID: "a", amount: 900, paidAt: now, createdAt: now.addingTimeInterval(-1))
+        let oldAgain = Entry(id: "oldAgain", ledgerID: "a", amount: 500, paidAt: historical.paidAt.addingTimeInterval(60), createdAt: now.addingTimeInterval(-2))
+        let elsewhere = Entry(ledgerID: "b", amount: 99900, paidAt: now)
+        let snapshot = BookkeepingSnapshot(ledgers: [Ledger(id: "a", name: "Daily", monthlyBudget: 10000)], entries: [today, oldAgain, historical, elsewhere], categories: LedgerCategory.defaults, drafts: [], budgets: [], defaultLedgerID: "a")
+        let presentation = LedgerPresentation(snapshot: snapshot, ledgerID: "a", month: now, now: now)
+        XCTAssertEqual(presentation.recentDayGroups.map(\.id), ["2026-10-26", "2026-12-06"])
+        XCTAssertEqual(presentation.recentDayGroups[0].entries.map(\.id), ["old", "oldAgain"])
+        XCTAssertEqual(presentation.dayGroups.map(\.id), ["2026-12-06", "2026-10-26"])
+        XCTAssertEqual(presentation.dayGroups[1].entries.map(\.id), ["oldAgain", "old"])
+        XCTAssertEqual(presentation.summary.spent, 900)
+        let searchGroups = EntryTimeline.groupedByDay([historical, today, oldAgain], order: .preserveInput)
+        XCTAssertEqual(searchGroups[0].entries.map(\.id), ["old", "oldAgain"])
+        XCTAssertEqual(searchGroups.flatMap(\.entries).count, 3)
+    }
+    func testDayGroupsMoveAfterDateEditAndDisappearAfterLastDeletion() async throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let repository = try BookkeepingRepository(url: directory.appendingPathComponent("test.sqlite"))
+        let ledger = try await repository.defaultLedgerID()
+        var entry = Entry(ledgerID: ledger, amount: 100, paidAt: BookCalendar.date("2026-12-06 12:00:00")!)
+        try await repository.saveEntry(entry)
+        var snapshot = try await repository.snapshot()
+        XCTAssertEqual(EntryTimeline.groupedByDay(snapshot.entries).map(\.id), ["2026-12-06"])
+        entry.paidAt = BookCalendar.date("2026-12-05 12:00:00")!
+        try await repository.saveEntry(entry)
+        snapshot = try await repository.snapshot()
+        XCTAssertEqual(EntryTimeline.groupedByDay(snapshot.entries).map(\.id), ["2026-12-05"])
+        try await repository.deleteEntry(id: entry.id)
+        snapshot = try await repository.snapshot(); XCTAssertTrue(EntryTimeline.groupedByDay(snapshot.entries).isEmpty)
+        try await repository.saveEntry(entry)
+        snapshot = try await repository.snapshot()
+        XCTAssertEqual(EntryTimeline.groupedByDay(snapshot.entries).first?.entries.first?.id, entry.id)
+    }
     func testDraftRetentionDefaultsCustomPersistenceAndBackupRestore() async throws {
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: directory) }

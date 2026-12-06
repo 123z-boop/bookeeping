@@ -34,17 +34,20 @@ struct OverviewView: View {
                         }
                     }.listRowInsets(EdgeInsets(top: 4, leading: 0, bottom: 0, trailing: 0)).listRowBackground(Color.clear).listRowSeparator(.hidden)
                     Section {
-                        if model.recentEntries.isEmpty { EmptyNote(symbol: "leaf", title: "给生活留一点余白", message: "从第一笔开始，慢慢看清钱去了哪里。").listRowBackground(Palette.card) }
-                        else { ForEach(Array(model.recentEntries.prefix(6))) { entry in EntryListRow(entry: entry) } }
-                    } header: {
                         VStack(alignment: .leading, spacing: 7) {
                             HStack {
                                 SectionLabel(title: "最近的日常", caption: "\(model.recentEntries.count) 笔记录")
-                                Button("全部") { model.overviewPath.append(.entries) }.font(.caption).accessibilityIdentifier("allEntries")
+                                Button("全部") { model.overviewPath.append(.entries) }.font(.caption).buttonStyle(.borderless).accessibilityIdentifier("allEntries")
                             }
                             Text("全部月份 · 左滑删除").font(.caption2).foregroundStyle(.secondary)
                         }.textCase(nil).padding(.bottom, 4)
+                            .listRowInsets(EdgeInsets(top: 0, leading: 0, bottom: 0, trailing: 0)).listRowBackground(Color.clear).listRowSeparator(.hidden)
                     }.id("recentEntries")
+                    if model.recentEntries.isEmpty {
+                        Section { EmptyNote(symbol: "leaf", title: "给生活留一点余白", message: "从第一笔开始，慢慢看清钱去了哪里。").listRowBackground(Palette.card) }
+                    } else {
+                        EntryDaySections(groups: model.presentation.recentDayGroups, context: "overview")
+                    }
                     Text("每一笔，都为更从容的生活。\n所有账目与识别均在本机处理。")
                         .font(.system(size: 11)).foregroundStyle(.secondary).lineSpacing(5).frame(maxWidth: .infinity).padding(.vertical, 12).listRowBackground(Color.clear).listRowSeparator(.hidden)
                 }.listStyle(.insetGrouped).listSectionSpacing(16).contentMargins(.top, 0, for: .scrollContent).scrollContentBackground(.hidden).accessibilityIdentifier("overviewList")
@@ -116,7 +119,7 @@ struct OverviewView: View {
 struct EntriesListView: View {
     @EnvironmentObject private var model: AppModel
     var body: some View {
-        List { ForEach(model.recentEntries) { EntryListRow(entry: $0) } }
+        List { EntryDaySections(groups: model.presentation.dayGroups, context: "entries") }
             .listStyle(.insetGrouped).scrollContentBackground(.hidden).background(Palette.paper).navigationTitle("全部账目").toolbar(.visible, for: .navigationBar).accessibilityIdentifier("entriesList")
             .overlay { if model.recentEntries.isEmpty { EmptyNote(symbol: "tray", title: "还没有记录", message: "保存一笔账目后，它会出现在这里。") } }
     }

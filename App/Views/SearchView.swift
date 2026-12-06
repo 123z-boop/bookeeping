@@ -8,6 +8,8 @@ struct SearchView: View {
     @State private var categoryFilter = ""
     @State private var channelFilter = ""
     @State private var results: [SearchResult] = []
+    @State private var dayGroups: [EntryDayGroup] = []
+    @State private var reasonsByID: [String: [String]] = [:]
     @State private var searching = false
     private var searchKey: String { query + "|" + String(allLedgers) + "|" + categoryFilter + "|" + channelFilter + "|" + String(model.revision) + "|" + model.selectedLedgerID }
     var body: some View {
@@ -28,10 +30,13 @@ struct SearchView: View {
                 }
             }.listRowInsets(EdgeInsets(top: 10, leading: 0, bottom: 0, trailing: 0)).listRowBackground(Color.clear).listRowSeparator(.hidden)
             Section {
+                SectionLabel(title: query.isEmpty ? "全部记录" : "找到 \(results.count) 笔", caption: "左滑删除").textCase(nil)
+                    .listRowInsets(EdgeInsets(top: 0, leading: 0, bottom: 0, trailing: 0)).listRowBackground(Color.clear).listRowSeparator(.hidden)
+            }
+            if searching || results.isEmpty { Section {
                 if searching { ProgressView().frame(maxWidth: .infinity).padding().listRowBackground(Palette.card) }
                 else if results.isEmpty { EmptyNote(symbol: "magnifyingglass", title: "还没找到这笔账", message: "换个用途、商户关键词，或放宽筛选范围。").listRowBackground(Palette.card) }
-                else { ForEach(results) { result in EntryListRow(entry: result.entry, reasons: result.reasons) } }
-            } header: { SectionLabel(title: query.isEmpty ? "全部记录" : "找到 \(results.count) 笔", caption: "左滑删除").textCase(nil) }
+            } } else { EntryDaySections(groups: dayGroups, context: "search", reasonsByID: reasonsByID) }
         }.listStyle(.insetGrouped).listSectionSpacing(18).scrollDismissesKeyboard(.interactively).scrollContentBackground(.hidden).background(Palette.paper).navigationTitle("找一笔账").accessibilityIdentifier("searchList")
             .task(id: searchKey) { await search() }
     }
@@ -50,8 +55,9 @@ struct SearchView: View {
         let ledger = model.selectedLedger?.id, all = allLedgers, category = categoryFilter, channel = channelFilter
         let found = await Task.detached(priority: .userInitiated) {
             let filtered = entries.filter { (all || $0.ledgerID == ledger) && (category.isEmpty || $0.categoryID == category) && (channel.isEmpty || $0.channel == channel) }
-            return LocalSearch.search(text, entries: filtered, categories: categories)
+            let matches = LocalSearch.search(text, entries: filtered, categories: categories)
+            return (matches, EntryTimeline.groupedByDay(matches.map(\.entry), order: .preserveInput), Dictionary(uniqueKeysWithValues: matches.map { ($0.id, $0.reasons) }))
         }.value
-        guard !Task.isCancelled else { return }; results = found; searching = false
+        guard !Task.isCancelled else { return }; results = found.0; dayGroups = found.1; reasonsByID = found.2; searching = false
     }
 }

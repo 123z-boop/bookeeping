@@ -26,9 +26,45 @@ public struct DailyExpense: Identifiable, Equatable, Sendable {
     public var id: Int { day }
 }
 
+public struct EntryDayGroup: Identifiable, Equatable, Sendable {
+    public let date: Date
+    public let entries: [Entry]
+    public let id: String
+    public let title: String
+    public init(date: Date, entries: [Entry]) {
+        self.date = date; self.entries = entries
+        id = BookCalendar.format(date, "yyyy-MM-dd")
+        title = BookCalendar.format(date, "yyyy年M月d日") + "消费"
+    }
+}
+
+public enum EntryDayOrder: Sendable { case newestDateFirst, preserveInput }
+
+extension EntryTimeline {
+    /// Uses the payment day in Beijing time. The input may instead be ranked by recency or relevance.
+    public static func groupedByDay(_ entries: [Entry], order: EntryDayOrder = .newestDateFirst) -> [EntryDayGroup] {
+        var buckets: [Date: [Entry]] = [:], days: [Date] = []
+        for entry in entries {
+            let day = BookCalendar.calendar.startOfDay(for: entry.paidAt)
+            if buckets[day] == nil { days.append(day) }
+            buckets[day, default: []].append(entry)
+        }
+        if case .newestDateFirst = order { days.sort(by: >) }
+        return days.map { day in
+            var values = buckets[day]!
+            if case .newestDateFirst = order {
+                values.sort { $0.paidAt == $1.paidAt ? ($0.createdAt == $1.createdAt ? $0.id < $1.id : $0.createdAt > $1.createdAt) : $0.paidAt > $1.paidAt }
+            }
+            return EntryDayGroup(date: day, entries: values)
+        }
+    }
+}
+
 /// Build after data/selection changes, away from SwiftUI's rendering path.
 public struct LedgerPresentation: Equatable, Sendable {
     public let recentEntries: [Entry]
+    public let recentDayGroups: [EntryDayGroup]
+    public let dayGroups: [EntryDayGroup]
     public let monthEntries: [Entry]
     public let summary: BudgetSummary
     public let currentSummaries: [String: BudgetSummary]
@@ -38,6 +74,8 @@ public struct LedgerPresentation: Equatable, Sendable {
     public init(snapshot: BookkeepingSnapshot?, ledgerID: String, month: Date, now: Date = Date()) {
         let entries = snapshot?.entries ?? []
         recentEntries = EntryTimeline.recent(entries, ledgerID: ledgerID)
+        recentDayGroups = EntryTimeline.groupedByDay(Array(recentEntries.prefix(6)), order: .preserveInput)
+        dayGroups = EntryTimeline.groupedByDay(recentEntries)
         let start = BookCalendar.monthStart(month), end = BookCalendar.monthEnd(month)
         let monthly = recentEntries.filter { $0.paidAt >= start && $0.paidAt < end }
         monthEntries = monthly

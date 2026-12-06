@@ -11,6 +11,27 @@ final class YubaiUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["Widget synthetic expense"].waitForExistence(timeout: 8))
         XCTAssertFalse(app.alerts.firstMatch.exists)
     }
+    func testDailySectionsDeletionUndoAndSearch() throws {
+        let app = launch(["--day-grouping-smoke"])
+        XCTAssertTrue(app.navigationBars["全部账目"].waitForExistence(timeout: 20))
+        let today = app.staticTexts["dayHeader-entries-2026-12-06"], yesterday = app.staticTexts["dayHeader-entries-2026-12-05"]
+        XCTAssertTrue(today.waitForExistence(timeout: 5)); XCTAssertEqual(today.label, "2026年12月6日消费")
+        XCTAssertTrue(yesterday.exists)
+        XCTAssertLessThan(today.frame.minY, app.buttons["entryRow-day-dinner"].frame.minY)
+        XCTAssertLessThan(app.buttons["entryRow-day-lunch"].frame.minY, yesterday.frame.minY)
+        attach("11-每日消费分组", app)
+        swipeDelete(app.buttons["entryRow-day-water"], in: app)
+        XCTAssertFalse(yesterday.exists)
+        app.buttons["undoDelete"].tap(); XCTAssertTrue(yesterday.waitForExistence(timeout: 5))
+        app.buttons["entryRow-day-lunch"].tap()
+        XCTAssertTrue(app.textFields["amountInput"].waitForExistence(timeout: 5)); XCTAssertEqual(app.textFields["amountInput"].value as? String, "12.00")
+        app.buttons["closeEditor"].tap()
+        app.tabBars.buttons["搜索"].tap()
+        let field = app.textFields["searchField"]; XCTAssertTrue(field.waitForExistence(timeout: 5)); field.tap(); field.typeText("Day\n")
+        let found = app.staticTexts["dayHeader-search-2026-12-06"]; reveal(found, in: app)
+        XCTAssertTrue(app.staticTexts["dayHeader-search-2026-12-05"].exists)
+        attach("12-搜索日期分组", app)
+    }
     private func reveal(_ element: XCUIElement, in app: XCUIApplication) {
         for _ in 0..<5 { if element.exists && element.isHittable { return }; app.swipeUp() }
         XCTAssertTrue(element.exists && element.isHittable)
