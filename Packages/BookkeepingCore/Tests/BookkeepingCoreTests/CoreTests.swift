@@ -3,6 +3,62 @@ import CSQLite
 @testable import BookkeepingCore
 
 final class CoreTests: XCTestCase {
+    func testEnglishAlipayLabelsPreferChineseProductAndIgnoreTranslateOverlay() {
+        let result = PaymentParser.parse(lines: rows([
+            "Transaction Details", "View all", "美团", "Translate", "-9.93", "Transaction successful",
+            "Payment time 2026-12-08 11:30:26", "Payment method MYbank Debit Card(0000)",
+            "Item description 某食尚餐厅（示例店） –美团App–261208111003000013000000000000",
+            "94", "Bonus", "立即领取10积分", "Full name of payee 某平台公司", "More",
+            "Bill Management", "Transactions Category Leisure", "Labels Please select.", "Notes Add"
+        ]), capturedAt: BookCalendar.date("2026-12-08 12:08:00")!)
+        XCTAssertEqual(result.amount, 993); XCTAssertEqual(result.merchant, "美团")
+        XCTAssertEqual(result.title, "某食尚餐厅（示例店）"); XCTAssertEqual(result.channel, "支付宝")
+        XCTAssertEqual(result.categoryID, "lunch")
+        XCTAssertEqual(BookCalendar.format(result.paidAt, "yyyy-MM-dd HH:mm:ss"), "2026-12-08 11:30:26")
+        XCTAssertEqual(result.paymentMethod, "MYbank Debit Card(0000)")
+        XCTAssertTrue(result.note.contains("某平台公司")); XCTAssertTrue(result.note.contains("美团App"))
+        XCTAssertTrue(result.originalText.contains("Translate")); XCTAssertTrue(result.originalText.contains("Item description"))
+        XCTAssertTrue(result.warnings.isEmpty, result.warnings.joined(separator: "; "))
+    }
+    func testEnglishSplitColumnLabelsDoNotBecomeValuesOrProduct() {
+        var lines = rows(["Transaction Details", "美团", "Translate", "-9.93", "Transaction successful"])
+        for (index, parts) in [
+            [("Payment", 0.05), ("2026-12-08 11:30:26", 0.4)], [("time", 0.05)],
+            [("Payment", 0.05), ("MYbank Debit Card(0000)", 0.4)], [("method", 0.05)],
+            [("Item description", 0.05), ("某食尚餐厅（示例店） –美团App–", 0.4)],
+            [("261208111003000013000000000000", 0.4)], [("94", 0.4)],
+            [("Bonus", 0.05), ("立即领取10积分", 0.4)],
+            [("Full name of", 0.05), ("某平台公司", 0.4)], [("payee", 0.05)],
+            [("More", 0.05)], [("Notes", 0.05), ("Add", 0.4)]
+        ].enumerated() {
+            for (text, x) in parts { lines.append(.init(text: text, x: x, y: 0.70 - Double(index) * 0.035)) }
+        }
+        let result = PaymentParser.parse(lines: lines)
+        XCTAssertEqual(result.title, "某食尚餐厅（示例店）"); XCTAssertEqual(result.merchant, "美团")
+        XCTAssertEqual(result.paymentMethod, "MYbank Debit Card(0000)")
+        XCTAssertEqual(BookCalendar.format(result.paidAt, "HH:mm:ss"), "11:30:26")
+        XCTAssertTrue(result.note.contains("收款方：某平台公司"))
+        XCTAssertFalse(result.title.contains("payee")); XCTAssertTrue(result.warnings.isEmpty)
+    }
+    func testKnownEnglishBrandUsesChineseAndUnknownProductKeepsOriginal() {
+        let brand = PaymentParser.parse(lines: rows(["Transaction Details", "Meituan", "Translate", "-9.93", "TRANSACTION SUCCESSFUL", "Payment time 2026-12-08 11:30:26"]))
+        XCTAssertEqual(brand.merchant, "美团"); XCTAssertEqual(brand.title, "")
+        XCTAssertEqual(brand.categoryID, "lunch"); XCTAssertTrue(brand.warnings.isEmpty)
+        let product = PaymentParser.parse(lines: rows(["Transaction Details", "Meituan", "-9.93", "Transaction successful", "Payment time 2026-12-08 11:30:26", "Item description Example sandwich", "Notes Add"]))
+        XCTAssertEqual(product.title, "Example sandwich"); XCTAssertEqual(product.merchant, "美团")
+        XCTAssertTrue(product.warnings.contains { $0.contains("商品名称为英文") })
+        let noMerchant = PaymentParser.parse(lines: rows(["Transaction Details", "View all", "Translate", "-9.93", "Transaction successful"]))
+        XCTAssertEqual(noMerchant.merchant, ""); XCTAssertEqual(noMerchant.title, "")
+    }
+    func testEnglishPaymentStatesAndExplicitActualAmount() {
+        let failed = PaymentParser.parse(lines: rows(["Bill details", "Meituan", "-9.93", "Payment failed", "Payment time 2026-12-08 11:30:26"]))
+        XCTAssertTrue(failed.warnings.contains { $0.contains("未成功完成") })
+        let refunded = PaymentParser.parse(lines: rows(["Bill details", "Meituan", "9.93", "Refund successful", "Transaction time 2026-12-08 11:30:26"]))
+        XCTAssertEqual(refunded.kind, .refund); XCTAssertEqual(refunded.amount, 993)
+        XCTAssertTrue(refunded.warnings.isEmpty)
+        let actual = PaymentParser.parse(lines: rows(["Bill details", "Meituan", "Payment successful", "Order amount 12.90", "Discount -0.02", "Actual payment 12.88", "Payment time 2026-12-08 11:30:26", "Bonus", "1.47"]))
+        XCTAssertEqual(actual.amount, 1288); XCTAssertEqual(actual.merchant, "美团")
+    }
     func testDayGroupsUseBeijingPaymentDayAndKeepEveryEntryKind() {
         let late = Entry(id: "late", ledgerID: "a", amount: 100, paidAt: BookCalendar.date("2026-12-05 23:59:59")!, createdAt: Date(timeIntervalSince1970: 1))
         let midnight = Entry(id: "midnight", ledgerID: "a", amount: 200, paidAt: late.paidAt.addingTimeInterval(1))

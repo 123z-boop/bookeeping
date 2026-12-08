@@ -63,6 +63,7 @@ enum OverviewRoute: Hashable { case drafts, entries, shortcut }
         if ProcessInfo.processInfo.arguments.contains("--stress-seed"), entries.isEmpty { await PreviewReceipt.seedStress(model: self) }
         if ProcessInfo.processInfo.arguments.contains("--recognition-smoke") { await importImage(PreviewReceipt.data()) }
         if ProcessInfo.processInfo.arguments.contains("--payment-summary-smoke") { await importImage(PreviewReceipt.paymentSummaryData()) }
+        if ProcessInfo.processInfo.arguments.contains("--english-receipt-smoke") { await importImage(PreviewReceipt.englishReceiptData()) }
         if ProcessInfo.processInfo.arguments.contains("--intent-smoke") { await PreviewReceipt.openThroughIntent(model: self) }
         if ProcessInfo.processInfo.arguments.contains("--historic-smoke") { await PreviewReceipt.openHistoric(model: self) }
         if ProcessInfo.processInfo.arguments.contains("--missing-image-smoke") { await PreviewReceipt.missingImage(model: self) }

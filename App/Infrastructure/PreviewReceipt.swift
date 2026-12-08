@@ -77,6 +77,35 @@ enum PreviewReceipt {
             await model.consumePendingDraft()
         } catch { model.error = error.localizedDescription }
     }
+    static func englishReceiptData() -> Data {
+        let format = UIGraphicsImageRendererFormat(); format.scale = 1
+        let renderer = UIGraphicsImageRenderer(size: CGSize(width: 1200, height: 2200), format: format)
+        return renderer.pngData { context in
+            UIColor.white.setFill(); context.fill(CGRect(x: 0, y: 0, width: 1200, height: 2200))
+            func line(_ text: String, x: CGFloat = 70, y: CGFloat, size: CGFloat = 40) {
+                (text as NSString).draw(at: CGPoint(x: x, y: y), withAttributes: [.font: UIFont.systemFont(ofSize: size), .foregroundColor: UIColor.black])
+            }
+            line("Transaction Details", x: 330, y: 110, size: 48)
+            line("View all", x: 1000, y: 120, size: 34)
+            line("美团", x: 530, y: 330, size: 60)
+            line("Translate", y: 435)
+            line("-9.93", x: 440, y: 510, size: 110)
+            line("Transaction successful", x: 345, y: 700, size: 45)
+            line("Payment time", y: 870); line("2026-12-08 11:30:26", x: 430, y: 870)
+            line("Payment", y: 1000); line("MYbank Debit Card(0000)", x: 430, y: 1000)
+            line("method", y: 1060)
+            line("Item description", y: 1190)
+            line("某食尚餐厅（示例店） –美团App–", x: 430, y: 1190, size: 35)
+            line("261208111003000013000000000000", x: 430, y: 1250, size: 35)
+            line("94", x: 430, y: 1310, size: 35)
+            line("Bonus", y: 1460); line("立即领取10积分", x: 430, y: 1460)
+            line("Full name of", y: 1610); line("某平台公司", x: 430, y: 1610)
+            line("payee", y: 1670)
+            line("More", x: 550, y: 1810)
+            line("Bill Management", y: 1950)
+            line("Transactions Category", y: 2070); line("Leisure", x: 900, y: 2070)
+        }
+    }
     static func paymentSummaryData() -> Data {
         let renderer = UIGraphicsImageRenderer(size: CGSize(width: 1200, height: 2200))
         return renderer.pngData { context in

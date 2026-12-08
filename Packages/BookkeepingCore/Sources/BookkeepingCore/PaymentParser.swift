@@ -25,7 +25,74 @@ public struct PaymentRecognition: Sendable {
 }
 
 public enum PaymentParser {
-    private static let labels = ["当前状态", "交易状态", "支付时间", "付款时间", "交易时间", "商品说明", "商品", "商户全称", "收款方全称", "收单机构", "支付方式", "付款方式", "交易单号", "商户单号", "订单金额", "支付奖励", "支付有礼", "支付宝积分", "账单分类", "账单管理", "更多", "计入收支"]
+    private static let labels = ["当前状态", "交易状态", "支付时间", "付款时间", "交易时间", "商品说明", "商品名称", "商品", "交易说明", "商户全称", "商家名称", "商户名称", "收款方全称", "收款方", "收款商户", "收单机构", "支付方式", "付款方式", "交易订单号", "交易单号", "商户单号", "订单号", "订单金额", "实付金额", "优惠", "支付奖励", "支付有礼", "支付宝积分", "账单分类", "账单管理", "更多", "计入收支", "标签", "备注"]
+    // Normalize UI labels only. Merchant/product values and the original OCR text remain intact.
+    private static let englishLabels: [(String, [String])] = [
+        ("账单详情", ["Transaction details", "Bill details"]),
+        ("当前状态", ["Current status", "Transaction status"]),
+        ("支付时间", ["Payment time", "Transaction time", "Time of payment"]),
+        ("付款方式", ["Payment method", "Payment mode"]),
+        ("商品说明", ["Item description", "Product description", "Product name", "Item name", "Description"]),
+        ("商户全称", ["Merchant name", "Merchant full name", "Merchant"]),
+        ("收款方全称", ["Full name of payee", "Payee full name", "Payee's full name", "Payee"]),
+        ("交易单号", ["Transaction number", "Transaction no.", "Transaction ID"]),
+        ("商户单号", ["Merchant order number", "Merchant order no."]),
+        ("订单号", ["Order number", "Order no.", "Order ID"]),
+        ("订单金额", ["Order amount", "Original amount", "Original price"]),
+        ("实付金额", ["Actual payment", "Actual amount paid", "Amount paid", "Payment amount", "Total paid"]),
+        ("优惠", ["Discount", "Savings", "Deduction"]),
+        ("支付奖励", ["Payment rewards", "Bonus", "Rewards"]),
+        ("支付有礼", ["Payment offers"]),
+        ("账单管理", ["Bill management"]),
+        ("账单分类", ["Transactions category", "Transaction category"]),
+        ("计入收支", ["Included in statistics"]),
+        ("标签", ["Labels", "Tags"]), ("备注", ["Notes"]), ("更多", ["More"]),
+        ("退款成功", ["Refund successful", "Refund succeeded", "Refunded"]),
+        ("交易成功", ["Transaction successful", "Transaction succeeded"]),
+        ("支付成功", ["Payment successful", "Payment succeeded", "Paid successfully"]),
+        ("支付失败", ["Payment failed", "Transaction failed"]),
+        ("待支付", ["Awaiting payment", "Pending payment", "Waiting for payment"]),
+        ("支付处理中", ["Payment processing", "Processing payment"]), ("已关闭", ["Transaction closed"])
+    ]
+    private static let englishPrefixes = englishLabels.flatMap { canonical, names in names.map { ($0, canonical) } }.sorted { $0.0.count > $1.0.count }
+    private static func normalizeLabel(_ text: String) -> String {
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        for (name, canonical) in englishPrefixes {
+            let pattern = "^" + NSRegularExpression.escapedPattern(for: name).replacingOccurrences(of: " ", with: #"\s+"#) + #"(?=$|[\s:：>›])"#
+            if let range = trimmed.range(of: pattern, options: [.regularExpression, .caseInsensitive]) {
+                return canonical + " " + trimmed[range.upperBound...]
+            }
+        }
+        return trimmed
+    }
+    private static func isInterfaceControl(_ text: String) -> Bool {
+        let value = text.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        return ["translate", "translation", "view all", "all bills", "back", "done", "add", "please select.", "please select"].contains(value)
+    }
+    private static func chineseBrand(_ text: String) -> String {
+        let value = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        let aliases = ["meituan": "美团", "meituan app": "美团", "alipay": "支付宝", "wechat": "微信", "wechat pay": "微信支付", "pinduoduo": "拼多多", "taobao": "淘宝", "jd.com": "京东", "ele.me": "饿了么"]
+        return aliases[value.lowercased()] ?? value
+    }
+    private static func normalizedRows(_ grouped: [[RecognizedLine]]) -> [String] {
+        var parts = grouped.map { $0.sorted { $0.x < $1.x } }
+        // English labels often occupy two lines in the narrow left column. Join only
+        // aligned label fragments, so a value in the right column is never consumed.
+        let splitLabels = [("Payment", "method"), ("Payment", "time"), ("Item", "description"), ("Full name of", "payee"), ("Transaction", "successful")]
+        for row in parts.indices {
+            guard row + 1 < parts.count else { continue }
+            for column in parts[row].indices {
+                let head = parts[row][column].text.trimmingCharacters(in: .whitespacesAndNewlines)
+                for split in splitLabels where head.caseInsensitiveCompare(split.0) == .orderedSame {
+                    guard let tail = parts[row + 1].firstIndex(where: { abs($0.x - parts[row][column].x) < 0.08 && $0.text.trimmingCharacters(in: .whitespacesAndNewlines).caseInsensitiveCompare(split.1) == .orderedSame }) else { continue }
+                    parts[row][column].text = split.0 + " " + split.1
+                    parts[row + 1][tail].text = ""
+                    break
+                }
+            }
+        }
+        return parts.map { row in row.map(\.text).filter { !$0.isEmpty && !isInterfaceControl($0) }.map(normalizeLabel).joined(separator: " ") }
+    }
     public static func parse(lines: [RecognizedLine], capturedAt: Date = Date()) -> PaymentRecognition {
         let sorted = lines.sorted { $0.y == $1.y ? $0.x < $1.x : $0.y > $1.y }
         var grouped: [[RecognizedLine]] = []
@@ -33,9 +100,9 @@ public enum PaymentParser {
             if let index = grouped.lastIndex(where: { abs(($0.first?.y ?? 0) - line.y) < max(0.008, min($0.first?.height ?? 0.02, line.height) * 0.55) }) { grouped[index].append(line) }
             else { grouped.append([line]) }
         }
-        let rows = grouped.map { $0.sorted { $0.x < $1.x }.map(\.text).joined(separator: " ") }
-        let full = rows.joined(separator: "\n")
-        let compact = full.replacingOccurrences(of: " ", with: "")
+        let full = grouped.map { $0.sorted { $0.x < $1.x }.map(\.text).joined(separator: " ") }.joined(separator: "\n")
+        let rows = normalizedRows(grouped)
+        let compact = rows.joined().replacingOccurrences(of: " ", with: "")
         func field(_ names: [String], continuation: Bool = false) -> String {
             for (index, row) in rows.enumerated() {
                 guard let name = names.first(where: { row.trimmingCharacters(in: .whitespaces).hasPrefix($0) }) else { continue }
@@ -43,6 +110,7 @@ public enum PaymentParser {
                 var cursor = index + 1
                 while cursor < rows.count && (value.isEmpty || continuation) {
                     let next = rows[cursor]
+                    if next.trimmingCharacters(in: .whitespaces).isEmpty { cursor += 1; continue }
                     if labels.contains(where: { next.trimmingCharacters(in: .whitespaces).hasPrefix($0) }) { break }
                     value += (value.isEmpty ? "" : " ") + next
                     cursor += 1
@@ -58,19 +126,19 @@ public enum PaymentParser {
         if failed { warnings.append("页面显示未成功完成的交易，请核对后再保存。") }
         else if !succeeded { warnings.append("未找到明确的付款成功状态，请核对。") }
         let channel: String
-        if compact.contains("财付通") || compact.contains("零钱通") || compact.contains("微信") || compact.contains("零钱") { channel = "微信" }
-        else if compact.contains("支付宝") || compact.contains("网商银行") || compact.contains("花呗") || compact.contains("余额宝") { channel = "支付宝" }
+        if compact.contains("财付通") || compact.contains("零钱通") || compact.contains("微信") || compact.contains("零钱") || compact.localizedCaseInsensitiveContains("wechat") || compact.localizedCaseInsensitiveContains("weixin") { channel = "微信" }
+        else if compact.contains("支付宝") || compact.contains("网商银行") || compact.contains("花呗") || compact.contains("余额宝") || compact.localizedCaseInsensitiveContains("alipay") || compact.localizedCaseInsensitiveContains("mybank") { channel = "支付宝" }
         else if compact.contains("云闪付") { channel = "云闪付" }
         else if compact.contains("ApplePay") || compact.contains("Apple Pay") { channel = "Apple Pay" }
         else { channel = "其他" }
         var scored: [(Int64, Double, Int)] = []
-        let amountPattern = #"[−－-]?\s*[¥￥]?\s*\d{1,8}[.．]\d{2}(?!\d)"#
+        let amountPattern = #"[-−－–—]?\s*[¥￥]?\s*\d{1,8}[.．]\d{2}(?!\d)"#
         let promotionalStart = rows.firstIndex { row in ["支付有礼", "支付奖励", "支付宝积分"].contains { row.contains($0) } } ?? rows.count
         for (index, row) in rows.enumerated() {
             if index >= promotionalStart { continue }
             if row.range(of: #"\d{4}[-年/]\d{1,2}[-月/]"#, options: .regularExpression) != nil || row.contains("单号") { continue }
             for match in matches(amountPattern, row) {
-                let clean = match.replacingOccurrences(of: "．", with: ".").replacingOccurrences(of: "−", with: "-").replacingOccurrences(of: "－", with: "-").replacingOccurrences(of: " ", with: "")
+                let clean = match.replacingOccurrences(of: "．", with: ".").replacingOccurrences(of: #"[−－–—]"#, with: "-", options: .regularExpression).replacingOccurrences(of: " ", with: "")
                 guard let amount = Money.parse(clean.replacingOccurrences(of: "-", with: "")) else { continue }
                 let height = grouped[index].map(\.height).max() ?? 0.02
                 var score = height * 1000 + (clean.hasPrefix("-") ? 70.0 : 0) + (index < rows.count / 2 ? 10 : 0)
@@ -110,14 +178,16 @@ public enum PaymentParser {
             }
         }
         if merchant.isEmpty, let amountRow = scored.first?.2, amountRow > 0 {
-            let exclusions = ["账单", "全部", "返回", "交易成功", "支付成功", "付款成功", "中国移动", "中国联通", "中国电信", "配送中", "送达", "完成"]
+            let exclusions = labels + ["账单", "全部", "返回", "交易成功", "支付成功", "付款成功", "中国移动", "中国联通", "中国电信", "配送中", "送达", "完成", "退款成功", "支付失败", "待支付", "支付处理中"]
             merchant = rows.prefix(amountRow).reversed().first { row in
-                !exclusions.contains(where: { row.contains($0) }) && row.range(of: #"[\p{Han}A-Za-z]"#, options: .regularExpression) != nil && !row.contains("订单")
+                !isInterfaceControl(row) && !exclusions.contains(where: { row.contains($0) }) && row.range(of: #"[\p{Han}A-Za-z]"#, options: .regularExpression) != nil && !row.contains("订单")
             } ?? ""
         }
         if merchant.isEmpty { merchant = field(["收款方全称", "收款方", "收款商户"]) }
+        merchant = chineseBrand(merchant)
         let product = field(["商品说明", "商品名称", "商品", "交易说明"], continuation: true)
-        let title = product.replacingOccurrences(of: #"[－-]美团App.*$"#, with: "", options: .regularExpression).replacingOccurrences(of: #"\s*\d{18,}.*$"#, with: "", options: .regularExpression).trimmingCharacters(in: .whitespacesAndNewlines)
+        let title = chineseBrand(product.replacingOccurrences(of: #"\s*[-－−–—]\s*(美团|Meituan)\s*App.*$"#, with: "", options: [.regularExpression, .caseInsensitive]).replacingOccurrences(of: #"\s*\d{18,}.*$"#, with: "", options: .regularExpression).trimmingCharacters(in: .whitespacesAndNewlines))
+        if !title.isEmpty && title.range(of: #"\p{Han}"#, options: .regularExpression) == nil && title.range(of: "[A-Za-z]", options: .regularExpression) != nil { warnings.append("商品名称为英文，已保留原文，可手动修改为中文。") }
         if paymentSummary && title.isEmpty { warnings.append("页面未提供商品明细，可补充名称或直接点选分类。") }
         let method = field(["付款方式", "支付方式"]).trimmingCharacters(in: CharacterSet(charactersIn: " >›ⓘ"))
         let transactionID = field(["交易单号", "交易订单号", "订单号"]).replacingOccurrences(of: " ", with: "")
