@@ -49,6 +49,8 @@ final class CoreTests: XCTestCase {
         XCTAssertTrue(product.warnings.contains { $0.contains("商品名称为英文") })
         let noMerchant = PaymentParser.parse(lines: rows(["Transaction Details", "View all", "Translate", "-9.93", "Transaction successful"]))
         XCTAssertEqual(noMerchant.merchant, ""); XCTAssertEqual(noMerchant.title, "")
+        let realStore = PaymentParser.parse(lines: rows(["Transaction Details", "某某小商品便利店", "Translate", "-9.93", "Transaction successful", "Payment time 2026-12-08 11:30:26"]))
+        XCTAssertEqual(realStore.merchant, "某某小商品便利店")
     }
     func testEnglishPaymentStatesAndExplicitActualAmount() {
         let failed = PaymentParser.parse(lines: rows(["Bill details", "Meituan", "-9.93", "Payment failed", "Payment time 2026-12-08 11:30:26"]))

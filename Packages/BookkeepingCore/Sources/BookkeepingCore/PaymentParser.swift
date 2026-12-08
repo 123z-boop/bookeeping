@@ -178,9 +178,9 @@ public enum PaymentParser {
             }
         }
         if merchant.isEmpty, let amountRow = scored.first?.2, amountRow > 0 {
-            let exclusions = labels + ["账单", "全部", "返回", "交易成功", "支付成功", "付款成功", "中国移动", "中国联通", "中国电信", "配送中", "送达", "完成", "退款成功", "支付失败", "待支付", "支付处理中"]
+            let exclusions = ["账单", "全部", "返回", "交易成功", "支付成功", "付款成功", "中国移动", "中国联通", "中国电信", "配送中", "送达", "完成", "退款成功", "支付失败", "待支付", "支付处理中"]
             merchant = rows.prefix(amountRow).reversed().first { row in
-                !isInterfaceControl(row) && !exclusions.contains(where: { row.contains($0) }) && row.range(of: #"[\p{Han}A-Za-z]"#, options: .regularExpression) != nil && !row.contains("订单")
+                !isInterfaceControl(row) && !labels.contains(where: { row.trimmingCharacters(in: .whitespaces).hasPrefix($0) }) && !exclusions.contains(where: { row.contains($0) }) && row.range(of: #"[\p{Han}A-Za-z]"#, options: .regularExpression) != nil && !row.contains("订单")
             } ?? ""
         }
         if merchant.isEmpty { merchant = field(["收款方全称", "收款方", "收款商户"]) }
