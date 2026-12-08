@@ -40,7 +40,7 @@ public enum PaymentParser {
         ("订单号", ["Order number", "Order no.", "Order ID"]),
         ("订单金额", ["Order amount", "Original amount", "Original price"]),
         ("实付金额", ["Actual payment", "Actual amount paid", "Amount paid", "Payment amount", "Total paid"]),
-        ("优惠", ["Discount", "Savings", "Deduction"]),
+        ("优惠", ["Discount", "Savings", "Deduction", "Coupon", "Coupons", "Voucher", "Vouchers", "Cashback"]),
         ("支付奖励", ["Payment rewards", "Bonus", "Rewards"]),
         ("支付有礼", ["Payment offers"]),
         ("账单管理", ["Bill management"]),
@@ -132,19 +132,35 @@ public enum PaymentParser {
         else if compact.contains("ApplePay") || compact.contains("Apple Pay") { channel = "Apple Pay" }
         else { channel = "其他" }
         var scored: [(Int64, Double, Int)] = []
-        let amountPattern = #"[-−－–—]?\s*[¥￥]?\s*\d{1,8}[.．]\d{2}(?!\d)"#
+        let amountPattern = #"[-−－–—]?\s*[¥￥]?\s*\d{1,8}\s*[.．]\s*\d\s*\d(?!\d)"#
         let promotionalStart = rows.firstIndex { row in ["支付有礼", "支付奖励", "支付宝积分"].contains { row.contains($0) } } ?? rows.count
+        let paymentSummary = succeeded && !compact.contains("账单详情") && !compact.contains("当前状态")
+        let successRow = rows.firstIndex { row in ["支付成功", "付款成功", "交易成功", "退款成功", "已退款"].contains { row.contains($0) } }
+        // The large standalone total is above the merchant/order/coupon section.
+        // If OCR misses that total, a listed order amount must not silently replace it.
+        let summaryDetailsStart = successRow.flatMap { success in
+            rows.indices.first { index in
+                index > success && !rows[index].trimmingCharacters(in: .whitespaces).isEmpty && rows[index].range(of: #"[\p{Han}A-Za-z]"#, options: .regularExpression) != nil
+            }
+        } ?? rows.count
+        func discountRow(_ row: String) -> Bool { ["优惠", "抵扣", "福利", "折扣", "红包", "立减"].contains { row.contains($0) } }
+        func explicitPaidRow(_ row: String) -> Bool { ["实付", "实际付款", "实际支付", "付款金额", "支出金额"].contains { row.contains($0) } }
+        func withoutTrailingAmount(_ row: String) -> String { row.replacingOccurrences(of: amountPattern + #"\s*元?\s*$"#, with: "", options: .regularExpression).trimmingCharacters(in: .whitespaces) }
         for (index, row) in rows.enumerated() {
             if index >= promotionalStart { continue }
             if row.range(of: #"\d{4}[-年/]\d{1,2}[-月/]"#, options: .regularExpression) != nil || row.contains("单号") { continue }
             for match in matches(amountPattern, row) {
-                let clean = match.replacingOccurrences(of: "．", with: ".").replacingOccurrences(of: #"[−－–—]"#, with: "-", options: .regularExpression).replacingOccurrences(of: " ", with: "")
+                let clean = match.replacingOccurrences(of: "．", with: ".").replacingOccurrences(of: #"[−－–—]"#, with: "-", options: .regularExpression).replacingOccurrences(of: #"\s+"#, with: "", options: .regularExpression)
                 guard let amount = Money.parse(clean.replacingOccurrences(of: "-", with: "")) else { continue }
+                let preceding = rows[..<index].last { !$0.trimmingCharacters(in: .whitespaces).isEmpty } ?? ""
+                let amountOnly = withoutTrailingAmount(row).isEmpty
+                if discountRow(row) || (amountOnly && discountRow(preceding) && matches(amountPattern, preceding).isEmpty) { continue }
+                let explicitPaid = explicitPaidRow(row)
+                if paymentSummary && index >= summaryDetailsStart && !explicitPaid { continue }
                 let height = grouped[index].map(\.height).max() ?? 0.02
-                var score = height * 1000 + (clean.hasPrefix("-") ? 70.0 : 0) + (index < rows.count / 2 ? 10 : 0)
-                if ["实付", "实际付款", "实际支付", "付款金额", "支出金额"].contains(where: { row.contains($0) }) { score += 200 }
-                let preceding = index > 0 ? rows[index - 1] : ""
-                if ["优惠", "抵扣", "福利", "折扣", "红包", "立减"].contains(where: { row.contains($0) || (row.trimmingCharacters(in: .whitespaces) == match && preceding.contains($0)) }) { score -= 250 }
+                var score = height * 1000 + (clean.hasPrefix("-") ? 8.0 : 0) + (index < rows.count / 2 ? 10 : 0)
+                if explicitPaid { score += 200 }
+                if paymentSummary, let success = successRow, index > success && index < summaryDetailsStart && amountOnly { score += 300 }
                 if row.contains("订单金额") || row.contains("原价") || (row.trimmingCharacters(in: .whitespaces) == match && preceding.contains("订单金额")) { score -= 100 }
                 scored.append((amount, score, index))
             }
@@ -161,17 +177,16 @@ public enum PaymentParser {
             paidAt = BookCalendar.date(normalized) ?? BookCalendar.date(normalized, format: "yyyy-M-d H:mm")
         }
         if paidAt == nil { warnings.append("未识别到支付时间，暂填当前时间，请核对。") }
-        let paymentSummary = succeeded && !compact.contains("账单详情") && !compact.contains("当前状态")
         var merchant = field(["商户全称", "商家名称", "商户名称"])
-        if merchant.isEmpty, paymentSummary, let amountRow = scored.first?.2 {
+        if merchant.isEmpty, paymentSummary, let amountRow = successRow {
             let methodRow = rows.indices.first { index in index > amountRow && ["付款方式", "支付方式"].contains(where: { rows[index].trimmingCharacters(in: .whitespaces).hasPrefix($0) }) } ?? rows.count
             let end = min(methodRow, promotionalStart)
             // Some success pages place the platform merchant and original amount below the main amount.
             if amountRow + 1 < end {
                 for index in (amountRow + 1)..<end {
                     let row = rows[index].trimmingCharacters(in: .whitespaces)
-                    if ["优惠", "抵扣", "福利", "折扣", "红包", "立减", "订单金额", "实付", "付款金额", "支付金额", "成功", "完成"].contains(where: { row.contains($0) }) { continue }
-                    let name = row.replacingOccurrences(of: amountPattern + #"\s*元?\s*$"#, with: "", options: .regularExpression).trimmingCharacters(in: .whitespaces)
+                    if discountRow(row) || labels.contains(where: { row.hasPrefix($0) }) || ["实付", "付款金额", "支付金额", "成功", "完成"].contains(where: { row.contains($0) }) { continue }
+                    let name = withoutTrailingAmount(row)
                     let nextIsAmount = index + 1 < end && rows[index + 1].trimmingCharacters(in: .whitespaces).range(of: "^" + amountPattern + #"\s*元?$"#, options: .regularExpression) != nil
                     if name.range(of: #"[\p{Han}A-Za-z]"#, options: .regularExpression) != nil && (name != row || row.contains("平台商户") || nextIsAmount) { merchant = name; break }
                 }
@@ -184,7 +199,7 @@ public enum PaymentParser {
             } ?? ""
         }
         if merchant.isEmpty { merchant = field(["收款方全称", "收款方", "收款商户"]) }
-        merchant = chineseBrand(merchant)
+        merchant = chineseBrand(withoutTrailingAmount(merchant))
         let product = field(["商品说明", "商品名称", "商品", "交易说明"], continuation: true)
         let title = chineseBrand(product.replacingOccurrences(of: #"\s*[-－−–—]\s*(美团|Meituan)\s*App.*$"#, with: "", options: [.regularExpression, .caseInsensitive]).replacingOccurrences(of: #"\s*\d{18,}.*$"#, with: "", options: .regularExpression).trimmingCharacters(in: .whitespacesAndNewlines))
         if !title.isEmpty && title.range(of: #"\p{Han}"#, options: .regularExpression) == nil && title.range(of: "[A-Za-z]", options: .regularExpression) != nil { warnings.append("商品名称为英文，已保留原文，可手动修改为中文。") }

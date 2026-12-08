@@ -215,6 +215,23 @@ final class YubaiUITests: XCTestCase {
         app.buttons["closeEditor"].tap(); firstDraft(app).tap()
         XCTAssertTrue(amount.waitForExistence(timeout: 8)); XCTAssertEqual(amount.value as? String, "9.91")
     }
+    func testEnglishBlueSummaryKeepsActualTotalAndCleanMerchantAfterSave() throws {
+        let app = launch(["--english-summary-smoke", "-AppleLanguages", "(en)", "-AppleLocale", "en_US"])
+        let amount = app.textFields["amountInput"]
+        XCTAssertTrue(amount.waitForExistence(timeout: 20))
+        let recognized = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value == %@", "9.31"), object: amount)
+        XCTAssertEqual(XCTWaiter.wait(for: [recognized], timeout: 30), .completed)
+        XCTAssertEqual(app.textFields["merchantInput"].value as? String, "美团")
+        XCTAssertFalse(app.staticTexts["未找到明确的付款成功状态，请核对。"].exists)
+        let note = app.descendants(matching: .any).matching(identifier: "entryNote").firstMatch
+        XCTAssertTrue((note.value as? String ?? "").contains("0.02"))
+        attach("14-英文支付成功页实付与优惠", app)
+        app.buttons["saveEntry"].tap()
+        let saved = app.staticTexts["美团"]; XCTAssertTrue(saved.waitForExistence(timeout: 8)); saved.firstMatch.tap()
+        XCTAssertTrue(amount.waitForExistence(timeout: 5))
+        XCTAssertEqual(amount.value as? String, "9.31")
+        XCTAssertEqual(app.textFields["merchantInput"].value as? String, "美团")
+    }
     func testEnglishSystemReceiptKeepsChineseProductAndMerchant() throws {
         let app = launch(["--english-receipt-smoke", "-AppleLanguages", "(en)", "-AppleLocale", "en_US"])
         let amount = app.textFields["amountInput"]

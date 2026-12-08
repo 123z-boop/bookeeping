@@ -19,7 +19,14 @@ enum PaymentOCR {
                 guard let candidate = observation.topCandidates(1).first else { return nil }
                 return .init(text: candidate.string, confidence: candidate.confidence, x: Double(observation.boundingBox.minX), y: Double(observation.boundingBox.midY), height: Double(observation.boundingBox.height))
             }
-            return PaymentParser.parse(lines: lines, capturedAt: capturedAt)
+            let parsed = PaymentParser.parse(lines: lines, capturedAt: capturedAt)
+            #if DEBUG
+            if ProcessInfo.processInfo.arguments.contains("--english-summary-smoke") {
+                print("SYNTHETIC_BLUE_SUMMARY amount=\(parsed.amount.map { String($0) } ?? "nil") merchant=\(parsed.merchant)")
+                for line in lines { print("SYNTHETIC_OCR x=\(line.x) y=\(line.y) h=\(line.height) text=\(line.text)") }
+            }
+            #endif
+            return parsed
         }.value
     }
     enum RecognitionError: LocalizedError {

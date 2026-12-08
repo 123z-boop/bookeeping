@@ -3,6 +3,60 @@ import CSQLite
 @testable import BookkeepingCore
 
 final class CoreTests: XCTestCase {
+    private func blueSummary(total: String? = "¥9.31", coupon: String = "Coupon") -> [RecognizedLine] {
+        var lines: [RecognizedLine] = [
+            .init(text: "16:32", y: 0.97), .init(text: "Payment Successful", x: 0.3, y: 0.91),
+            .init(text: "Done", x: 0.88, y: 0.92),
+            .init(text: "美团", x: 0.05, y: 0.79, height: 0.013), .init(text: "¥9.33", x: 0.84, y: 0.79, height: 0.013),
+            .init(text: coupon, x: 0.05, y: 0.76, height: 0.013), .init(text: "- ¥0.02", x: 0.84, y: 0.76, height: 0.013),
+            .init(text: "Payment method", x: 0.05, y: 0.735), .init(text: "MYbank Debit Card(0000)", x: 0.53, y: 0.735),
+            .init(text: "+10 支付宝积分", x: 0.25, y: 0.68), .init(text: "Translate", x: 0.05, y: 0.41)
+        ]
+        if let total { lines.append(.init(text: total, x: 0.37, y: 0.85, height: 0.037)) }
+        return lines
+    }
+    func testEnglishBlueSummaryUsesHeadlineTotalInsteadOfNegativeCoupon() {
+        let captured = BookCalendar.date("2026-12-08 16:32:00")!
+        let result = PaymentParser.parse(lines: blueSummary(), capturedAt: captured)
+        XCTAssertEqual(result.amount, 931); XCTAssertEqual(result.merchant, "美团")
+        XCTAssertEqual(result.title, ""); XCTAssertEqual(result.paidAt, captured)
+        XCTAssertEqual(result.channel, "支付宝"); XCTAssertTrue(result.note.contains("0.02"))
+        XCTAssertTrue(result.warnings.contains { $0.contains("支付时间") })
+        XCTAssertFalse(result.warnings.contains { $0.contains("相近金额") })
+    }
+    func testEnglishBlueSummaryHandlesSplitCurrencyDecimalAndCouponRows() {
+        var lines = blueSummary(total: "9 . 3 1")
+        lines.append(.init(text: "¥", x: 0.32, y: 0.85, height: 0.025))
+        // Simulate a separate line for the coupon value and a separate merchant amount.
+        for index in lines.indices {
+            if lines[index].text == "- ¥0.02" { lines[index].y = 0.745 }
+            if lines[index].text == "¥9.33" { lines[index].y = 0.775 }
+        }
+        let result = PaymentParser.parse(lines: lines)
+        XCTAssertEqual(result.amount, 931); XCTAssertEqual(result.merchant, "美团")
+        XCTAssertTrue(result.note.contains("优惠"))
+    }
+    func testEnglishBlueSummaryRecognizesCouponAndVoucherAliases() {
+        for label in ["Coupon", "COUPON", "Coupons", "Voucher", "Vouchers", "Discount", "优惠券"] {
+            let result = PaymentParser.parse(lines: blueSummary(coupon: label))
+            XCTAssertEqual(result.amount, 931, label); XCTAssertEqual(result.merchant, "美团", label)
+        }
+    }
+    func testMissingOrUnreadableHeadlineDoesNotUseOrderAmountOrCoupon() {
+        for total in ([nil, "¥9.3I"] as [String?]) {
+            let result = PaymentParser.parse(lines: blueSummary(total: total))
+            XCTAssertNil(result.amount); XCTAssertEqual(result.merchant, "美团")
+            XCTAssertTrue(result.warnings.contains { $0.contains("实付金额") })
+        }
+        let couponOnly = PaymentParser.parse(lines: rows(["Transaction Details", "美团", "Transaction successful", "Coupon -0.02"]))
+        XCTAssertNil(couponOnly.amount)
+    }
+    func testSmallActualPaymentAndUnknownNegativeDetailKeepHeadlinePriority() {
+        let small = PaymentParser.parse(lines: blueSummary(total: "¥0.02"))
+        XCTAssertEqual(small.amount, 2); XCTAssertEqual(small.merchant, "美团")
+        let unknown = PaymentParser.parse(lines: blueSummary(coupon: "Adjustment"))
+        XCTAssertEqual(unknown.amount, 931); XCTAssertEqual(unknown.merchant, "美团")
+    }
     func testEnglishAlipayLabelsPreferChineseProductAndIgnoreTranslateOverlay() {
         let result = PaymentParser.parse(lines: rows([
             "Transaction Details", "View all", "美团", "Translate", "-9.93", "Transaction successful",

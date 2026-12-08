@@ -106,6 +106,33 @@ enum PreviewReceipt {
             line("Transactions Category", y: 2070); line("Leisure", x: 900, y: 2070)
         }
     }
+    static func englishPaymentSummaryData() -> Data {
+        let format = UIGraphicsImageRendererFormat(); format.scale = 1
+        let renderer = UIGraphicsImageRenderer(size: CGSize(width: 1280, height: 2774), format: format)
+        return renderer.pngData { context in
+            let colors = [UIColor(red: 0.09, green: 0.45, blue: 0.98, alpha: 1).cgColor, UIColor.white.cgColor] as CFArray
+            let gradient = CGGradient(colorsSpace: CGColorSpaceCreateDeviceRGB(), colors: colors, locations: [0, 1])!
+            context.cgContext.drawLinearGradient(gradient, start: CGPoint(x: 0, y: 800), end: CGPoint(x: 0, y: 2774), options: [.drawsBeforeStartLocation])
+            func line(_ text: String, x: CGFloat = 70, y: CGFloat, size: CGFloat = 43, color: UIColor = .white, weight: UIFont.Weight = .medium) {
+                (text as NSString).draw(at: CGPoint(x: x, y: y), withAttributes: [.font: UIFont.systemFont(ofSize: size, weight: weight), .foregroundColor: color])
+            }
+            line("16:32", y: 55, size: 47)
+            line("Payment Successful", x: 450, y: 210, size: 50, weight: .regular)
+            line("Done", x: 1120, y: 190)
+            line("¥", x: 465, y: 375, size: 90, weight: .regular)
+            line("9.31", x: 540, y: 330, size: 140)
+            line("美团", y: 560); line("¥ 9.33", x: 1070, y: 560)
+            line("Coupon", y: 637); line("- ¥ 0.02", x: 1045, y: 637)
+            line("Payment method", y: 712); line("MYbank Debit Card(0000)", x: 675, y: 712, size: 40)
+            UIColor.white.setFill(); UIBezierPath(roundedRect: CGRect(x: 40, y: 795, width: 1200, height: 235), cornerRadius: 50).fill()
+            line("+10", x: 325, y: 845, size: 65, color: .systemOrange)
+            line("支付宝积分", x: 475, y: 860, size: 46, color: .black)
+            line("可兑换超值权益", x: 325, y: 935, size: 38, color: .gray)
+            UIColor.white.setFill(); UIBezierPath(roundedRect: CGRect(x: 25, y: 1495, width: 210, height: 210), cornerRadius: 40).fill()
+            line("Translate", x: 55, y: 1625, size: 35, color: .systemBlue, weight: .regular)
+            line("Done", x: 560, y: 2560, size: 53, color: .systemBlue, weight: .regular)
+        }
+    }
     static func paymentSummaryData() -> Data {
         let renderer = UIGraphicsImageRenderer(size: CGSize(width: 1200, height: 2200))
         return renderer.pngData { context in
