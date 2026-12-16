@@ -154,6 +154,38 @@ final class YubaiUITests: XCTestCase {
         app.buttons["saveEntry"].tap()
         XCTAssertTrue(app.staticTexts["Keep this draft"].waitForExistence(timeout: 8))
     }
+    func testOverviewShowsEntireSelectedMonthWithoutOpeningAllEntries() throws {
+        let app = launch(["--month-overview-smoke"])
+        let count = app.staticTexts["9 笔记录"]
+        XCTAssertTrue(count.waitForExistence(timeout: 20))
+        XCTAssertTrue(app.staticTexts["月度账单"].exists)
+        XCTAssertTrue(app.buttons["上个月"].isHittable)
+        let last = app.buttons["entryRow-monthly-8"]
+        reveal(last, in: app)
+        XCTAssertTrue(app.staticTexts["dayHeader-overview-2026-12-01"].exists)
+        XCTAssertFalse(app.buttons["entryRow-monthly-9"].exists)
+        XCTAssertFalse(app.navigationBars["全部账目"].exists)
+        attach("15-总览直达月初账单", app)
+        last.tap()
+        XCTAssertTrue(app.textFields["amountInput"].waitForExistence(timeout: 5))
+        XCTAssertEqual(app.textFields["amountInput"].value as? String, "8.00")
+        app.buttons["closeEditor"].tap()
+        let previous = app.buttons["上个月"]
+        for _ in 0..<5 { if previous.isHittable { break }; app.swipeDown() }
+        XCTAssertTrue(previous.isHittable); previous.tap()
+        XCTAssertTrue(app.staticTexts["1 笔记录"].waitForExistence(timeout: 8))
+        XCTAssertTrue(app.buttons["entryRow-monthly-9"].waitForExistence(timeout: 5))
+        XCTAssertFalse(last.exists)
+        previous.tap()
+        XCTAssertTrue(app.staticTexts["0 笔记录"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["这个月还没有账单"].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["entryRow-monthly-9"].exists)
+        app.buttons["下个月"].tap()
+        XCTAssertTrue(app.staticTexts["1 笔记录"].waitForExistence(timeout: 5))
+        app.buttons["下个月"].tap()
+        XCTAssertTrue(count.waitForExistence(timeout: 5))
+        attach("16-总览月度账单", app)
+    }
     func testAllEntriesUseNativeSwipeDeletion() throws {
         let app = launch(["--preview-seed"])
         XCTAssertTrue(app.buttons["newEntry"].waitForExistence(timeout: 20))
@@ -171,6 +203,7 @@ final class YubaiUITests: XCTestCase {
         let app = launch(["--historic-smoke"])
         XCTAssertTrue(app.buttons["saveEntry"].waitForExistence(timeout: 15)); app.buttons["saveEntry"].tap()
         let saved = app.staticTexts["Historic water"]; XCTAssertTrue(saved.waitForExistence(timeout: 8)); XCTAssertTrue(saved.firstMatch.isHittable)
+        XCTAssertTrue(app.staticTexts["dayHeader-overview-2026-10-26"].exists)
         app.terminate(); app.launch()
         XCTAssertTrue(app.buttons["saveEntry"].waitForExistence(timeout: 15)); app.buttons["saveEntry"].tap()
         XCTAssertTrue(app.alerts["可能是重复账目"].waitForExistence(timeout: 5)); app.alerts.buttons["仍然新增"].tap()

@@ -5,6 +5,29 @@ import UniformTypeIdentifiers
 import BookkeepingCore
 
 enum PreviewReceipt {
+    @MainActor static func seedMonthOverview(model: AppModel) async {
+        model.month = BookCalendar.date("2026-12-15 12:00:00")!
+        _ = await model.perform { repository in
+            let ledger = try await repository.defaultLedgerID()
+            let items: [(String, String, String, Int64)] = [
+                ("12-08 18:00", "小巷晚餐", "dinner", 2300),
+                ("12-08 12:00", "食堂套餐", "lunch", 1290),
+                ("12-08 08:00", "豆浆油条", "breakfast", 650),
+                ("12-07 19:00", "电影票", "fun", 3600),
+                ("12-07 15:00", "拿铁", "snacks", 1500),
+                ("12-07 09:00", "地铁", "transport", 400),
+                ("12-06 17:00", "桶装水", "daily", 2000),
+                ("12-06 12:00", "牛肉面", "lunch", 1600),
+                ("12-01 08:00", "月初早餐", "breakfast", 800),
+                ("11-30 20:00", "上月购物", "daily", 3000)
+            ]
+            for (index, item) in items.enumerated() {
+                let date = BookCalendar.date("2026-" + item.0 + ":00")!
+                try await repository.saveEntry(Entry(id: "monthly-\(index)", ledgerID: ledger, amount: item.3,
+                                                     paidAt: date, title: item.1, categoryID: item.2, createdAt: date))
+            }
+        }
+    }
     @MainActor static func seedDayGroups(model: AppModel) async {
         if await model.perform({ repository in
             let ledger = try await repository.defaultLedgerID(), now = Date()

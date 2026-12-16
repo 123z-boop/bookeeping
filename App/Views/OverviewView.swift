@@ -36,23 +36,26 @@ struct OverviewView: View {
                     Section {
                         VStack(alignment: .leading, spacing: 7) {
                             HStack {
-                                SectionLabel(title: "最近的日常", caption: "\(model.recentEntries.count) 笔记录")
-                                Button("全部") { model.overviewPath.append(.entries) }.font(.caption).buttonStyle(.borderless).accessibilityIdentifier("allEntries")
+                                SectionLabel(title: "月度账单", caption: "\(model.monthEntries.count) 笔记录")
+                                Button("所有月份") { model.overviewPath.append(.entries) }.font(.caption).buttonStyle(.borderless).accessibilityIdentifier("allEntries")
                             }
-                            Text("全部月份 · 左滑删除").font(.caption2).foregroundStyle(.secondary)
+                            Text(BookCalendar.format(model.month, "yyyy年M月") + " · 左滑删除").font(.caption2).foregroundStyle(.secondary)
                         }.textCase(nil).padding(.bottom, 4)
                             .listRowInsets(EdgeInsets(top: 0, leading: 0, bottom: 0, trailing: 0)).listRowBackground(Color.clear).listRowSeparator(.hidden)
-                    }.id("recentEntries")
-                    if model.recentEntries.isEmpty {
-                        Section { EmptyNote(symbol: "leaf", title: "给生活留一点余白", message: "从第一笔开始，慢慢看清钱去了哪里。").listRowBackground(Palette.card) }
+                    }
+                    if model.monthEntries.isEmpty {
+                        Section { EmptyNote(symbol: "leaf", title: "这个月还没有账单", message: "可以切换月份，或点击「记一笔」添加账单。").listRowBackground(Palette.card) }
                     } else {
-                        EntryDaySections(groups: model.presentation.recentDayGroups, context: "overview")
+                        EntryDaySections(groups: model.presentation.monthDayGroups, context: "overview")
                     }
                     Text("每一笔，都为更从容的生活。\n所有账目与识别均在本机处理。")
                         .font(.system(size: 11)).foregroundStyle(.secondary).lineSpacing(5).frame(maxWidth: .infinity).padding(.vertical, 12).listRowBackground(Color.clear).listRowSeparator(.hidden)
                 }.listStyle(.insetGrouped).listSectionSpacing(16).contentMargins(.top, 0, for: .scrollContent).scrollContentBackground(.hidden).accessibilityIdentifier("overviewList")
-                    .onChange(of: model.savedEntryID) { _, _ in proxy.scrollTo("recentEntries", anchor: .top) }
-                    .onAppear { if model.savedEntryID != nil { proxy.scrollTo("recentEntries", anchor: .top) } }
+                    .task(id: model.savedEntryID) {
+                        guard let id = model.savedEntryID else { return }
+                        proxy.scrollTo(id, anchor: .center)
+                        model.savedEntryID = nil
+                    }
             }
         }.background(Palette.paper.ignoresSafeArea()).navigationBarHidden(true)
             .sheet(isPresented: $budgetSheet) { BudgetEditor().environmentObject(model) }
@@ -75,7 +78,7 @@ struct OverviewView: View {
             Button { shiftMonth(-1) } label: { Image(systemName: "chevron.left").font(.caption).frame(width: 30, height: 32) }.accessibilityLabel("上个月")
             Text(BookCalendar.format(model.month, "yyyy年M月")).font(.system(size: 12)).monospacedDigit()
             Button { shiftMonth(1) } label: { Image(systemName: "chevron.right").font(.caption).frame(width: 30, height: 32) }.accessibilityLabel("下个月")
-        }.foregroundStyle(.secondary).padding(.top, 5)
+        }.buttonStyle(.borderless).foregroundStyle(.secondary).padding(.top, 5)
     }
     private func shiftMonth(_ value: Int) { if let date = BookCalendar.calendar.date(byAdding: .month, value: value, to: model.month) { model.month = date } }
     private var spendingCard: some View {
@@ -121,7 +124,7 @@ struct EntriesListView: View {
     var body: some View {
         List { EntryDaySections(groups: model.presentation.dayGroups, context: "entries") }
             .listStyle(.insetGrouped).scrollContentBackground(.hidden).background(Palette.paper).navigationTitle("全部账目").toolbar(.visible, for: .navigationBar).accessibilityIdentifier("entriesList")
-            .overlay { if model.recentEntries.isEmpty { EmptyNote(symbol: "tray", title: "还没有记录", message: "保存一笔账目后，它会出现在这里。") } }
+            .overlay { if model.presentation.dayGroups.isEmpty { EmptyNote(symbol: "tray", title: "还没有记录", message: "保存一笔账目后，它会出现在这里。") } }
     }
 }
 

@@ -38,7 +38,6 @@ enum OverviewRoute: Hashable { case drafts, entries, shortcut }
     var categories: [LedgerCategory] { snapshot?.categories ?? LedgerCategory.defaults }
     var entries: [Entry] { snapshot?.entries ?? [] }
     var selectedLedger: Ledger? { ledgers.first { $0.id == selectedLedgerID } ?? ledgers.first { !$0.archived } }
-    var recentEntries: [Entry] { presentation.recentEntries }
     var monthEntries: [Entry] { presentation.monthEntries }
     var summary: BudgetSummary { presentation.summary }
     var drafts: [Draft] { snapshot?.drafts ?? [] }
@@ -71,6 +70,7 @@ enum OverviewRoute: Hashable { case drafts, entries, shortcut }
         if ProcessInfo.processInfo.arguments.contains("--widget-default-smoke") { await PreviewReceipt.checkDefaultWidget(model: self) }
         if ProcessInfo.processInfo.arguments.contains("--draft-retention-smoke") { await PreviewReceipt.seedDraftRetention(model: self) }
         if ProcessInfo.processInfo.arguments.contains("--day-grouping-smoke") { await PreviewReceipt.seedDayGroups(model: self) }
+        if ProcessInfo.processInfo.arguments.contains("--month-overview-smoke") { await PreviewReceipt.seedMonthOverview(model: self) }
         #endif
         await consumePendingDraft()
     }
@@ -146,8 +146,23 @@ enum OverviewRoute: Hashable { case drafts, entries, shortcut }
         } catch { self.error = error.localizedDescription }
     }
     func edit(_ entry: Entry) { editor = .init(draft: Draft(id: "edit-" + entry.id, entry: entry), isExisting: true) }
-    func closeEditor(saved entry: Entry? = nil) {
-        if let entry { selectedLedgerID = entry.ledgerID; savedEntryID = entry.id; overviewPath = []; tab = 0 }
+    func closeEditor() { editor = nil }
+    func finishSaving(_ entry: Entry, isExisting: Bool) async {
+        let changesMonth = BookCalendar.monthKey(entry.paidAt) != BookCalendar.monthKey(month)
+        let movedFromOverview = tab == 0 && overviewPath.isEmpty && (changesMonth || entry.ledgerID != selectedLedgerID)
+        let reveal = !isExisting || movedFromOverview
+        if reveal {
+            if selectedLedgerID != entry.ledgerID { selectedLedgerID = entry.ledgerID }
+            if changesMonth { month = entry.paidAt }
+        }
+        await refresh()
+        if reveal {
+            await projectionTask?.value
+            savedEntryID = entry.id
+            overviewPath = []
+            tab = 0
+        }
+        showToast(isExisting ? "修改已保存" : "已保存到" + BookCalendar.format(entry.paidAt, "yyyy年M月"))
         editor = nil
     }
     func showToast(_ message: String, undo: Entry? = nil) {

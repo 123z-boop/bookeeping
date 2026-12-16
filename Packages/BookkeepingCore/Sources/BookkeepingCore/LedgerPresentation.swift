@@ -63,7 +63,7 @@ extension EntryTimeline {
 /// Build after data/selection changes, away from SwiftUI's rendering path.
 public struct LedgerPresentation: Equatable, Sendable {
     public let recentEntries: [Entry]
-    public let recentDayGroups: [EntryDayGroup]
+    public let monthDayGroups: [EntryDayGroup]
     public let dayGroups: [EntryDayGroup]
     public let monthEntries: [Entry]
     public let summary: BudgetSummary
@@ -74,10 +74,11 @@ public struct LedgerPresentation: Equatable, Sendable {
     public init(snapshot: BookkeepingSnapshot?, ledgerID: String, month: Date, now: Date = Date()) {
         let entries = snapshot?.entries ?? []
         recentEntries = EntryTimeline.recent(entries, ledgerID: ledgerID)
-        recentDayGroups = EntryTimeline.groupedByDay(Array(recentEntries.prefix(6)), order: .preserveInput)
         dayGroups = EntryTimeline.groupedByDay(recentEntries)
         let start = BookCalendar.monthStart(month), end = BookCalendar.monthEnd(month)
-        let monthly = recentEntries.filter { $0.paidAt >= start && $0.paidAt < end }
+        // Reuse the sorted payment days so overview, counts and totals have the same scope.
+        monthDayGroups = dayGroups.filter { $0.date >= start && $0.date < end }
+        let monthly = monthDayGroups.flatMap(\.entries)
         monthEntries = monthly
         let monthKey = BookCalendar.monthKey(month), currentKey = BookCalendar.monthKey(now)
         let ledger = snapshot?.ledgers.first { $0.id == ledgerID }

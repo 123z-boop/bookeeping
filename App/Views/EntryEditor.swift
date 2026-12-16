@@ -214,9 +214,8 @@ struct EntryEditor: View {
             let similar = !session.isExisting && !entry.merchant.isEmpty && model.entries.contains { $0.id != entry.id && $0.kind == entry.kind && $0.amount == value && $0.merchant == entry.merchant && abs($0.paidAt.timeIntervalSince(entry.paidAt)) < 120 }
             if !allowDuplicate && (exact != nil || similar) { saving = false; notice = .duplicate; return }
             try await repository.saveEntry(entry, draftID: session.isExisting ? nil : session.draftID, allowDuplicate: allowDuplicate)
-            finished = true; AppStoragePaths.removeImage(imageFilename); await model.refresh()
-            model.showToast(session.isExisting ? "修改已保存" : "已保存，已加入最近记录")
-            model.closeEditor(saved: session.isExisting ? nil : entry)
+            finished = true; AppStoragePaths.removeImage(imageFilename)
+            await model.finishSaving(entry, isExisting: session.isExisting)
         } catch BookkeepingError.duplicate { notice = .duplicate }
         catch { notice = .error(error.localizedDescription) }
         saving = false

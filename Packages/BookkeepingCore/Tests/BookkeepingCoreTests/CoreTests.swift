@@ -131,7 +131,7 @@ final class CoreTests: XCTestCase {
         let newYear = Entry(ledgerID: "a", amount: 100, paidAt: BookCalendar.date("2027-01-01 00:00:00")!)
         XCTAssertEqual(EntryTimeline.groupedByDay([newYear, late]).map(\.id), ["2027-01-01", "2026-12-05"])
     }
-    func testDayGroupingPreservesRecentHistoricalEntryAndSearchPriority() {
+    func testMonthlyOverviewSeparatesHistoricalEntriesAndPreservesSearchPriority() {
         let now = BookCalendar.date("2026-12-06 12:00:00")!
         let historical = Entry(id: "old", ledgerID: "a", amount: 2000, paidAt: BookCalendar.date("2026-10-26 12:00:00")!, createdAt: now)
         let today = Entry(id: "today", ledgerID: "a", amount: 900, paidAt: now, createdAt: now.addingTimeInterval(-1))
@@ -139,14 +139,62 @@ final class CoreTests: XCTestCase {
         let elsewhere = Entry(ledgerID: "b", amount: 99900, paidAt: now)
         let snapshot = BookkeepingSnapshot(ledgers: [Ledger(id: "a", name: "Daily", monthlyBudget: 10000)], entries: [today, oldAgain, historical, elsewhere], categories: LedgerCategory.defaults, drafts: [], budgets: [], defaultLedgerID: "a")
         let presentation = LedgerPresentation(snapshot: snapshot, ledgerID: "a", month: now, now: now)
-        XCTAssertEqual(presentation.recentDayGroups.map(\.id), ["2026-10-26", "2026-12-06"])
-        XCTAssertEqual(presentation.recentDayGroups[0].entries.map(\.id), ["old", "oldAgain"])
+        XCTAssertEqual(presentation.monthDayGroups.map(\.id), ["2026-12-06"])
+        XCTAssertEqual(presentation.monthEntries.map(\.id), ["today"])
         XCTAssertEqual(presentation.dayGroups.map(\.id), ["2026-12-06", "2026-10-26"])
         XCTAssertEqual(presentation.dayGroups[1].entries.map(\.id), ["oldAgain", "old"])
         XCTAssertEqual(presentation.summary.spent, 900)
         let searchGroups = EntryTimeline.groupedByDay([historical, today, oldAgain], order: .preserveInput)
         XCTAssertEqual(searchGroups[0].entries.map(\.id), ["old", "oldAgain"])
         XCTAssertEqual(searchGroups.flatMap(\.entries).count, 3)
+    }
+    func testMonthlyOverviewShowsEveryPaymentAcrossDaysAndYearBoundary() {
+        let start = BookCalendar.date("2026-12-01 00:00:00")!
+        let end = BookCalendar.date("2027-01-01 00:00:00")!
+        let kinds: [EntryKind] = [.expense, .refund, .income, .transfer]
+        var entries: [Entry] = []
+        for i in 0..<12 {
+            entries.append(Entry(id: "item-\(i)", ledgerID: "a", kind: kinds[i % 4], amount: 100,
+                                 paidAt: start.addingTimeInterval(Double(i) * 3600),
+                                 createdAt: end.addingTimeInterval(-Double(i))))
+        }
+        entries.append(Entry(id: "last", ledgerID: "a", amount: 250, paidAt: end.addingTimeInterval(-1)))
+        entries.append(Entry(id: "before", ledgerID: "a", amount: 750, paidAt: start.addingTimeInterval(-1)))
+        entries.append(Entry(id: "after", ledgerID: "a", amount: 550, paidAt: end))
+        entries.append(Entry(id: "other", ledgerID: "b", amount: 350, paidAt: start))
+        let snapshot = BookkeepingSnapshot(ledgers: [Ledger(id: "a", name: "Daily"), Ledger(id: "b", name: "Travel")],
+                                           entries: entries, categories: LedgerCategory.defaults, drafts: [], budgets: [], defaultLedgerID: "a")
+        let december = LedgerPresentation(snapshot: snapshot, ledgerID: "a", month: start)
+        XCTAssertEqual(december.monthDayGroups.map(\.id), ["2026-12-31", "2026-12-01"])
+        XCTAssertEqual(december.monthDayGroups.flatMap(\.entries).map(\.id), ["last"] + (0..<12).reversed().map { "item-\($0)" })
+        XCTAssertEqual(december.monthEntries.count, 13)
+        XCTAssertEqual(december.summary.spent, 250)
+        XCTAssertEqual(december.summary.income, 300)
+        XCTAssertEqual(december.dayGroups.flatMap(\.entries).count, 15)
+        XCTAssertEqual(LedgerPresentation(snapshot: snapshot, ledgerID: "a", month: end).monthEntries.map(\.id), ["after"])
+        XCTAssertEqual(LedgerPresentation(snapshot: snapshot, ledgerID: "b", month: start).monthEntries.map(\.id), ["other"])
+        let empty = LedgerPresentation(snapshot: snapshot, ledgerID: "b", month: end)
+        XCTAssertTrue(empty.monthDayGroups.isEmpty)
+        XCTAssertTrue(empty.monthEntries.isEmpty)
+        XCTAssertFalse(empty.dayGroups.isEmpty)
+    }
+    func testMonthlyOverviewFollowsDateEditDeletionAndUndo() {
+        let first = BookCalendar.date("2026-12-01 00:00:00")!, previous = first.addingTimeInterval(-1)
+        var entry = Entry(id: "edited", ledgerID: "a", amount: 900, paidAt: first)
+        var snapshot = BookkeepingSnapshot(ledgers: [Ledger(id: "a", name: "Daily")], entries: [entry],
+                                           categories: LedgerCategory.defaults, drafts: [], budgets: [], defaultLedgerID: "a")
+        func month(_ date: Date) -> LedgerPresentation { LedgerPresentation(snapshot: snapshot, ledgerID: "a", month: date) }
+        XCTAssertEqual(month(first).monthDayGroups.first?.entries, [entry])
+        entry.paidAt = previous
+        snapshot.entries = [entry]
+        XCTAssertTrue(month(first).monthDayGroups.isEmpty)
+        XCTAssertEqual(month(previous).monthDayGroups.first?.entries, [entry])
+        snapshot.entries.removeAll()
+        XCTAssertTrue(month(previous).monthDayGroups.isEmpty)
+        XCTAssertEqual(month(previous).summary.spent, 0)
+        snapshot.entries.append(entry)
+        XCTAssertEqual(month(previous).monthEntries, [entry])
+        XCTAssertEqual(month(previous).summary.spent, 900)
     }
     func testDayGroupsMoveAfterDateEditAndDisappearAfterLastDeletion() async throws {
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
