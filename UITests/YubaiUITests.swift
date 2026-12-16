@@ -202,8 +202,19 @@ final class YubaiUITests: XCTestCase {
     func testHistoricalSaveIsVisibleAndDuplicateCanBeConfirmed() throws {
         let app = launch(["--historic-smoke"])
         XCTAssertTrue(app.buttons["saveEntry"].waitForExistence(timeout: 15)); app.buttons["saveEntry"].tap()
-        let saved = app.staticTexts["Historic water"]; XCTAssertTrue(saved.waitForExistence(timeout: 8)); XCTAssertTrue(saved.firstMatch.isHittable)
-        XCTAssertTrue(app.staticTexts["dayHeader-overview-2026-10-26"].exists)
+        // The editor can still expose the title while its dismissal is in progress.
+        let day = app.staticTexts["dayHeader-overview-2026-10-26"]
+        XCTAssertTrue(day.waitForExistence(timeout: 8))
+        let row = firstEntry(app)
+        let visible = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in row.exists && row.isHittable }, object: row)
+        XCTAssertEqual(XCTWaiter.wait(for: [visible], timeout: 8), .completed)
+        XCTAssertTrue(app.staticTexts["Historic water"].exists)
+        row.tap()
+        XCTAssertTrue(app.textFields["amountInput"].waitForExistence(timeout: 5))
+        XCTAssertEqual(app.textFields["amountInput"].value as? String, "20.00")
+        XCTAssertEqual(app.textFields["entryTitle"].value as? String, "Historic water")
+        app.buttons["closeEditor"].tap()
+        XCTAssertTrue(day.waitForExistence(timeout: 5))
         app.terminate(); app.launch()
         XCTAssertTrue(app.buttons["saveEntry"].waitForExistence(timeout: 15)); app.buttons["saveEntry"].tap()
         XCTAssertTrue(app.alerts["可能是重复账目"].waitForExistence(timeout: 5)); app.alerts.buttons["仍然新增"].tap()
