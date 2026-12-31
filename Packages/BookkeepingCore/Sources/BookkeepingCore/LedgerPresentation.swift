@@ -69,6 +69,8 @@ public struct LedgerPresentation: Equatable, Sendable {
     public let summary: BudgetSummary
     public let currentSummaries: [String: BudgetSummary]
     public let categoryTotals: [CategoryTotal]
+    public let categoryNet: [String: Int64]
+    public let categoryBudgets: [CategoryBudgetBalance]
     public let dailyExpenses: [DailyExpense]
     public let expenseTotal: Int64
     public init(snapshot: BookkeepingSnapshot?, ledgerID: String, month: Date, now: Date = Date()) {
@@ -96,6 +98,15 @@ public struct LedgerPresentation: Equatable, Sendable {
             total += entry.amount
         }
         expenseTotal = total
+        // Keep the expense chart gross. Each budget reads the same net amounts independently.
+        var net = amounts
+        for entry in monthly where entry.kind == .refund {
+            net[entry.categoryID, default: 0] -= entry.amount
+        }
+        categoryNet = net
+        categoryBudgets = (snapshot?.categoryPlans ?? []).filter { $0.ledgerID == ledgerID }.compactMap {
+            CategoryBudgetBalance(plan: $0, month: monthKey, amounts: net)
+        }
         categoryTotals = (snapshot?.categories ?? []).compactMap { category in
             guard let amount = amounts[category.id], amount > 0 else { return nil }
             return CategoryTotal(category: category, amount: amount)

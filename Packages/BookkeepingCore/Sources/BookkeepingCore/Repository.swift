@@ -2,9 +2,11 @@ import Foundation
 import CSQLite
 
 public enum BookkeepingError: LocalizedError {
+    case invalidCategoryBudget
     case database(String), invalidAmount, missingLedger, duplicate(String), invalidBackup, draftAlreadySaved, invalidDraftRetention
     public var errorDescription: String? {
         switch self {
+        case .invalidCategoryBudget: return "请检查预算名称、金额、月份和所选分类。"
         case .database(let text): return "本地数据库暂时无法操作：\(text)"
         case .invalidAmount: return "请输入大于零、最多两位小数的金额。"
         case .missingLedger: return "请选择可用账本。"
@@ -77,6 +79,7 @@ public struct BackupFile: Codable, Sendable {
     public var entries: [Entry]
     public var budgets: [MonthBudget]
     public var defaultLedgerID: String
+    public var categoryPlans: [CategoryBudgetPlan]? = nil
 }
 
 public actor BookkeepingRepository {
@@ -124,7 +127,7 @@ public actor BookkeepingRepository {
         // A read transaction keeps all tables consistent if another process writes concurrently.
         try database.execute("BEGIN DEFERRED")
         do {
-            let value = BookkeepingSnapshot(ledgers: try objects("ledger", as: Ledger.self), entries: try objects("entry", as: Entry.self).sorted { $0.paidAt == $1.paidAt ? $0.id < $1.id : $0.paidAt > $1.paidAt }, categories: try objects("category", as: LedgerCategory.self), drafts: try objects("draft", as: Draft.self).sorted { $0.createdAt == $1.createdAt ? $0.id < $1.id : $0.createdAt > $1.createdAt }, budgets: try objects("budget", as: MonthBudget.self), defaultLedgerID: try defaultLedgerID())
+            let value = BookkeepingSnapshot(ledgers: try objects("ledger", as: Ledger.self), entries: try objects("entry", as: Entry.self).sorted { $0.paidAt == $1.paidAt ? $0.id < $1.id : $0.paidAt > $1.paidAt }, categories: try objects("category", as: LedgerCategory.self), drafts: try objects("draft", as: Draft.self).sorted { $0.createdAt == $1.createdAt ? $0.id < $1.id : $0.createdAt > $1.createdAt }, budgets: try objects("budget", as: MonthBudget.self), defaultLedgerID: try defaultLedgerID(), categoryPlans: try objects("categoryPlan", as: CategoryBudgetPlan.self))
             try database.execute("COMMIT"); cachedSnapshot = value; cachedDataVersion = version; return value
         } catch { try? database.execute("ROLLBACK"); throw error }
     }
@@ -155,6 +158,39 @@ public actor BookkeepingRepository {
         try transaction {
             try put(MonthBudget(ledgerID: ledgerID, month: month, amount: amount), kind: "budget", id: ledgerID + ":" + month)
             if recurring, var ledger = try objects("ledger", as: Ledger.self).first(where: { $0.id == ledgerID }) { ledger.monthlyBudget = amount; try put(ledger, kind: "ledger", id: ledgerID) }
+        }
+    }
+    private func categoryPlan(id: String, ledgerID: String, month: String) throws -> CategoryBudgetPlan {
+        guard let plan = try object("categoryPlan", id: id, as: CategoryBudgetPlan.self),
+              plan.ledgerID == ledgerID, plan.active(in: month)?.budget != nil else {
+            throw BookkeepingError.invalidCategoryBudget
+        }
+        return plan
+    }
+    @discardableResult
+    public func saveCategoryBudget(id: String? = nil, ledgerID: String, month: String, budget: CategoryBudget, recurring: Bool) throws -> String {
+        try transaction {
+            guard let ledger = try object("ledger", id: ledgerID, as: Ledger.self), !ledger.archived else { throw BookkeepingError.missingLedger }
+            var plan: CategoryBudgetPlan
+            if let id {
+                plan = try categoryPlan(id: id, ledgerID: ledgerID, month: month)
+                plan.update(month: month, budget: budget, recurring: recurring)
+            } else {
+                plan = CategoryBudgetPlan(ledgerID: ledgerID, month: month, budget: budget, recurring: recurring)
+            }
+            let categories = Set(try objects("category", as: LedgerCategory.self).map(\.id))
+            guard plan.isValid(categories: categories) else { throw BookkeepingError.invalidCategoryBudget }
+            try put(plan, kind: "categoryPlan", id: plan.id)
+            return plan.id
+        }
+    }
+    public func deleteCategoryBudget(id: String, ledgerID: String, month: String, includingFuture: Bool) throws {
+        try transaction {
+            guard CategoryBudgetPlan.validMonth(month) else { throw BookkeepingError.invalidCategoryBudget }
+            var plan = try categoryPlan(id: id, ledgerID: ledgerID, month: month)
+            plan.delete(month: month, includingFuture: includingFuture)
+            if plan.isEmpty { try remove(kind: "categoryPlan", id: id) }
+            else { try put(plan, kind: "categoryPlan", id: id) }
         }
     }
     public func saveDraft(_ draft: Draft) throws {
@@ -214,23 +250,33 @@ public actor BookkeepingRepository {
     }
     public func exportBackup() throws -> Data {
         let current = try snapshot()
-        let backup = BackupFile(version: 1, exportedAt: Date(), ledgers: current.ledgers, categories: current.categories, entries: current.entries, budgets: current.budgets, defaultLedgerID: current.defaultLedgerID)
+        let plans = current.categoryPlans
+        let backup = BackupFile(version: plans.isEmpty ? 1 : 2, exportedAt: Date(), ledgers: current.ledgers, categories: current.categories, entries: current.entries, budgets: current.budgets, defaultLedgerID: current.defaultLedgerID, categoryPlans: plans.isEmpty ? nil : plans)
         let exportEncoder = JSONEncoder(); exportEncoder.outputFormatting = [.prettyPrinted, .sortedKeys]
         return try exportEncoder.encode(backup)
     }
     public func restoreBackup(_ data: Data) throws {
-        guard let backup = try? decoder.decode(BackupFile.self, from: data), backup.version == 1,
+        guard let backup = try? decoder.decode(BackupFile.self, from: data),
+              (backup.version == 1 && backup.categoryPlans == nil) || (backup.version == 2 && backup.categoryPlans != nil),
               !backup.ledgers.isEmpty, backup.ledgers.contains(where: { $0.id == backup.defaultLedgerID && !$0.archived }),
               Set(backup.ledgers.map(\.id)).count == backup.ledgers.count,
               Set(backup.entries.map(\.id)).count == backup.entries.count,
               !backup.categories.isEmpty,
               backup.budgets.allSatisfy({ $0.amount > 0 && $0.amount <= Money.maximum && backup.ledgers.map(\.id).contains($0.ledgerID) }),
               backup.entries.allSatisfy({ $0.amount > 0 && $0.amount <= Money.maximum && backup.ledgers.map(\.id).contains($0.ledgerID) }) else { throw BookkeepingError.invalidBackup }
+        let plans = backup.categoryPlans ?? []
+        let categories = Set(backup.categories.map(\.id)), ledgers = Set(backup.ledgers.map(\.id))
+        guard categories.count == backup.categories.count,
+              Set(plans.map(\.id)).count == plans.count,
+              plans.allSatisfy({ ledgers.contains($0.ledgerID) && $0.isValid(categories: categories) }) else {
+            throw BookkeepingError.invalidBackup
+        }
         let retentionDays = try draftRetentionDays()
         try transaction {
             try database.execute("DELETE FROM objects"); try database.execute("DELETE FROM transaction_keys"); try database.execute("DELETE FROM saved_drafts")
             for ledger in backup.ledgers { try put(ledger, kind: "ledger", id: ledger.id) }
             for category in backup.categories { try put(category, kind: "category", id: category.id) }
+            for plan in plans { try put(plan, kind: "categoryPlan", id: plan.id) }
             for budget in backup.budgets { try put(budget, kind: "budget", id: budget.ledgerID + ":" + budget.month) }
             for entry in backup.entries {
                 try put(entry, kind: "entry", id: entry.id)

@@ -154,6 +154,57 @@ final class YubaiUITests: XCTestCase {
         app.buttons["saveEntry"].tap()
         XCTAssertTrue(app.staticTexts["Keep this draft"].waitForExistence(timeout: 8))
     }
+    func testCategoryBudgetCreationOverlapEditingAndRemoval() throws {
+        let app = launch(["--month-overview-smoke"])
+        XCTAssertTrue(app.staticTexts["9 笔记录"].waitForExistence(timeout: 20))
+        let add = app.buttons["addCategoryBudget"]
+        let save = app.buttons["saveCategoryBudget"]
+        let amount = app.textFields["categoryBudgetAmount"]
+        let name = app.textFields["categoryBudgetName"]
+        func budget(_ title: String) -> XCUIElement {
+            app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@ AND label == %@", "categoryBudgetRow-", title)).firstMatch
+        }
+        XCTAssertTrue(add.isHittable)
+        add.tap()
+        XCTAssertTrue(app.buttons["selectMeals"].waitForExistence(timeout: 5))
+        XCTAssertFalse(save.isEnabled)
+        app.buttons["selectMeals"].tap()
+        for key in ["breakfast", "lunch", "dinner", "latenight"] {
+            XCTAssertTrue(app.buttons["budgetOption-" + key].isSelected)
+        }
+        XCTAssertEqual(name.value as? String, "饮食")
+        amount.tap(); amount.typeText("900")
+        if app.buttons["budgetKeyboardDone"].exists { app.buttons["budgetKeyboardDone"].tap() }
+        attach("17-饮食预算分类设置", app)
+        save.tap()
+        let food = budget("饮食")
+        XCTAssertTrue(food.waitForExistence(timeout: 8))
+        XCTAssertEqual(food.value as? String, "剩余 ¥833.60")
+        add.tap()
+        XCTAssertTrue(name.waitForExistence(timeout: 5))
+        app.buttons["budgetOption-lunch"].tap()
+        name.tap(); name.typeText("Lunch")
+        amount.tap(); amount.typeText("200"); save.tap()
+        let lunch = budget("Lunch")
+        XCTAssertTrue(lunch.waitForExistence(timeout: 8))
+        XCTAssertEqual(lunch.value as? String, "剩余 ¥171.10")
+        XCTAssertEqual(food.value as? String, "剩余 ¥833.60")
+        XCTAssertTrue(app.staticTexts["141.40"].exists)
+        attach("18-总览分类预算余额", app)
+        food.tap()
+        let breakfast = app.buttons["budgetOption-breakfast"]
+        XCTAssertTrue(breakfast.waitForExistence(timeout: 5))
+        breakfast.tap(); save.tap()
+        XCTAssertTrue(food.waitForExistence(timeout: 8))
+        XCTAssertEqual(food.value as? String, "剩余 ¥848.10")
+        lunch.tap()
+        let remove = app.buttons["removeCategoryBudget"]
+        XCTAssertTrue(remove.waitForExistence(timeout: 5)); remove.tap()
+        app.buttons["仅删除这个月"].tap()
+        XCTAssertTrue(food.waitForExistence(timeout: 8))
+        XCTAssertFalse(lunch.exists)
+        XCTAssertTrue(app.staticTexts["9 笔记录"].exists)
+    }
     func testOverviewShowsEntireSelectedMonthWithoutOpeningAllEntries() throws {
         let app = launch(["--month-overview-smoke"])
         let count = app.staticTexts["9 笔记录"]

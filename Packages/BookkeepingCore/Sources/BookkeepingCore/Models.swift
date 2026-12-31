@@ -98,6 +98,7 @@ public struct BookkeepingSnapshot: Equatable, Sendable {
     public var drafts: [Draft]
     public var budgets: [MonthBudget]
     public var defaultLedgerID: String
+    public var categoryPlans: [CategoryBudgetPlan] = []
 }
 
 public struct WidgetSnapshot: Codable, Equatable, Sendable {

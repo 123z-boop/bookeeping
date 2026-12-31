@@ -101,7 +101,9 @@ enum OverviewRoute: Hashable { case drafts, entries, shortcut }
             let current = try await repository.snapshot()
             let newMonth = BookCalendar.monthKey(Date()), day = BookCalendar.format(Date(), "yyyy-MM-dd")
             let previous = snapshot
-            let dataChanged = previous?.entries != current.entries || previous?.ledgers != current.ledgers || previous?.categories != current.categories || previous?.budgets != current.budgets || previous?.defaultLedgerID != current.defaultLedgerID
+            let dataChanged = previous?.entries != current.entries || previous?.ledgers != current.ledgers ||
+                previous?.categories != current.categories || previous?.budgets != current.budgets ||
+                previous?.categoryPlans != current.categoryPlans || previous?.defaultLedgerID != current.defaultLedgerID
             if newMonth != lastCurrentMonth {
                 if BookCalendar.monthKey(month) == lastCurrentMonth { month = Date() }
                 lastCurrentMonth = newMonth
